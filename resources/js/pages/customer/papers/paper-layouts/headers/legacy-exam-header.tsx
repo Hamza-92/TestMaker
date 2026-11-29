@@ -91,7 +91,7 @@ function SchoolBlock() {
     );
 }
 
-function Logo() {
+function Logo({ initialSize = 60 }: { initialSize?: number }) {
     const { logoUrl, header } = useLegacy();
 
     return (
@@ -100,7 +100,7 @@ function Logo() {
                 <HeaderLogo
                     logoUrl={logoUrl}
                     schoolName={header.schoolName}
-                    initialSize={60}
+                    initialSize={initialSize}
                     imageClassName=""
                     fallbackClassName=""
                     square
@@ -787,10 +787,13 @@ function LegacyLayoutLater({ layout }: { layout: number }): ReactNode {
         case 9:
             return (
                 <table className="tm-old-table tm-old-nine">
+                    <colgroup>
+                        <col span={8} style={{ width: '12.5%' }} />
+                    </colgroup>
                     <tbody>
-                        <tr>
-                            <td rowSpan={3} className="tm-old-logo-cell">
-                                <Logo />
+                        <tr className="tm-old-nine-term">
+                            <td rowSpan={3} className="tm-old-nine-logo">
+                                <Logo initialSize={84} />
                             </td>
                             <td
                                 colSpan={4}
@@ -799,56 +802,70 @@ function LegacyLayoutLater({ layout }: { layout: number }): ReactNode {
                             >
                                 <SchoolBlock />
                             </td>
-                            <td colSpan={2}>
-                                <Field name="type" label="Exam:" />
+                            <th className="tm-old-nine-summary">Term:</th>
+                            <td className="tm-old-nine-summary" colSpan={2}>
+                                <Field name="type" ariaLabel="Term" />
                             </td>
                         </tr>
-                        <tr>
+                        <tr className="tm-old-nine-summary">
+                            <th>Paper</th>
                             <th>Total Marks</th>
                             <th>Obtained Marks</th>
                         </tr>
-                        <tr>
+                        <tr className="tm-old-nine-summary">
+                            <td>
+                                <div className="tm-old-nine-paper">
+                                    <Field name="subject" ariaLabel="Paper" />
+                                    <Field name="chapters" label="CH#" />
+                                </div>
+                            </td>
                             <td>
                                 <Field name="marks" />
                             </td>
                             <td>
-                                <Field name="obtainedMarks" line />
+                                <Field name="obtainedMarks" />
                             </td>
                         </tr>
-                        <tr>
-                            <td colSpan={2}>
+                        <tr className="tm-old-nine-student">
+                            <td colSpan={3}>
                                 <Field
                                     name="studentName"
                                     label="Student Name:"
-                                    line
+                                    emptyValue="____________________"
                                 />
                             </td>
-                            <td colSpan={2}>
+                            <td colSpan={3}>
                                 <Field
                                     name="fatherName"
                                     label="Father Name:"
-                                    line
+                                    emptyValue="____________________"
                                 />
                             </td>
-                            <td>
-                                <Field name="className" label="Class:" />
-                            </td>
-                            <td colSpan={2}>
-                                <Field name="subject" label="Subject:" />{' '}
-                                <Field name="chapters" label="CH#:" />
+                            <th>Class:</th>
+                            <td className="tm-old-nine-class">
+                                <Field name="className" ariaLabel="Class" />
                             </td>
                         </tr>
+                        <tr className="tm-old-nine-questions">
+                            {Array.from({ length: 8 }, (_, index) => (
+                                <td key={index}>Q.No.{index + 1}</td>
+                            ))}
+                        </tr>
                         <tr>
-                            <td colSpan={7}>
-                                <Cells>
-                                    <Field name="duration" label="Time:" />
-                                    <Field name="date" label="Date:" />
-                                    <Field
-                                        name="rollNo"
-                                        label="Roll No.:"
-                                        line
-                                    />
-                                </Cells>
+                            <td colSpan={8}>
+                                <div className="tm-old-nine-grading">
+                                    {[
+                                        'Grade:',
+                                        'Percentage:',
+                                        'Checked By:',
+                                        'Rechecked By:',
+                                    ].map((label) => (
+                                        <span key={label}>
+                                            {label}
+                                            <span aria-hidden="true" />
+                                        </span>
+                                    ))}
+                                </div>
                             </td>
                         </tr>
                     </tbody>

@@ -1485,6 +1485,130 @@ input[type='date']::-webkit-calendar-picker-indicator {
     text-decoration: underline;
 }
 
+[data-print-paper] .tm-old-header.tm-old-layout-9 {
+    container-type: inline-size;
+}
+
+[data-print-paper] .tm-old-nine-logo .tm-old-logo > div {
+    max-width: 100%;
+}
+
+[data-print-paper] .tm-old-nine .tm-old-nine-summary {
+    font-size: 0.8em;
+}
+
+[data-print-paper] .tm-old-nine .tm-old-nine-summary,
+[data-print-paper] .tm-old-nine .tm-old-nine-summary > *,
+[data-print-paper] .tm-old-nine-student th,
+[data-print-paper] .tm-old-nine-class,
+[data-print-paper] .tm-old-nine-questions td {
+    text-align: center;
+}
+
+[data-print-paper] .tm-old-nine-paper {
+    display: grid;
+    justify-items: center;
+}
+
+[data-print-paper] .tm-old-nine .tm-old-label,
+[data-print-paper] .tm-old-nine .tm-old-nine-student th {
+    font-weight: 400;
+}
+
+[data-print-paper] .tm-old-nine .tm-old-field {
+    flex-wrap: wrap;
+}
+
+[data-print-paper] .tm-old-nine .tm-old-field > :last-child {
+    flex: 0 1 auto;
+}
+
+[data-print-paper] .tm-old-nine .tm-old-field input {
+    width: auto;
+    min-width: 3ch;
+    field-sizing: content;
+}
+
+[data-print-paper] .tm-old-nine .tm-old-nine-questions td {
+    height: 2.2em;
+    vertical-align: top;
+}
+
+[data-print-paper] .tm-old-nine-grading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+}
+
+[data-print-paper] .tm-old-nine-grading > span {
+    white-space: nowrap;
+}
+
+[data-print-paper] .tm-old-nine-grading [aria-hidden='true'] {
+    display: inline-block;
+    width: 7em;
+    border-bottom: 1px solid currentColor;
+}
+
+@container (max-width: 38em) {
+    [data-print-paper] .tm-old-nine {
+        display: block;
+        border: var(--paper-header-border-width, 1px)
+            var(--paper-header-border-style, solid) currentColor;
+        border-width: 0 var(--paper-header-border-width, 1px)
+            var(--paper-header-border-width, 1px) 0;
+    }
+
+    [data-print-paper] .tm-old-nine > colgroup {
+        display: none;
+    }
+
+    [data-print-paper] .tm-old-nine > tbody {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+
+    [data-print-paper] .tm-old-nine tr {
+        display: contents;
+    }
+
+    [data-print-paper] .tm-old-nine :is(th, td) {
+        border-right-width: 0;
+        border-bottom-width: 0;
+    }
+
+    [data-print-paper] .tm-old-nine-logo {
+        grid-column: span 2;
+    }
+
+    [data-print-paper] .tm-old-nine .tm-old-underlined-school {
+        grid-column: span 10;
+        align-content: center;
+    }
+
+    [data-print-paper] .tm-old-nine-term > td.tm-old-nine-summary {
+        grid-column: span 8;
+    }
+
+    [data-print-paper] .tm-old-nine-term > th,
+    [data-print-paper] .tm-old-nine-summary > * {
+        grid-column: span 4;
+    }
+
+    [data-print-paper] .tm-old-nine-student > * {
+        grid-column: span 6;
+    }
+
+    [data-print-paper] .tm-old-nine-questions > * {
+        grid-column: span 3;
+    }
+
+    [data-print-paper] .tm-old-nine td[colspan='8'] {
+        grid-column: 1 / -1;
+    }
+}
+
 [data-print-paper] .tm-old-eight .tm-old-logo > div {
     max-width: 100%;
 }
