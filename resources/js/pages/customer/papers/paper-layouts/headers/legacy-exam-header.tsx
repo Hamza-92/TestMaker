@@ -1434,58 +1434,31 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
             );
         case 18:
             return (
-                <table className="tm-old-table tm-old-eighteen">
-                    <tbody>
-                        <tr>
-                            <td rowSpan={4} className="tm-old-logo-cell">
-                                <Logo />
-                            </td>
-                            <td colSpan={4}>
-                                <div className="tm-old-rounded">
-                                    <SchoolName />
-                                </div>
-                                <Address />
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>
-                                <Field name="studentName" label="Name:" line />
-                            </td>
-                            <td>
-                                <Field
-                                    name="fatherName"
-                                    label="Father Name:"
-                                    line
-                                />
-                            </td>
-                            <td>
-                                <Field name="rollNo" label="Roll No:" line />
-                            </td>
-                            <td>
-                                <Field name="section" label="Section:" line />
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>
-                                <Field name="className" label="Class:" line />
-                            </td>
-                            <td>
-                                <Field name="subject" label="Subject:" line />
-                            </td>
-                            <td>
-                                <Field name="marks" label="Total Marks:" line />
-                            </td>
-                            <td>
-                                <Field name="duration" label="Time:" line />
-                            </td>
-                        </tr>
-                        <tr>
-                            <td colSpan={4}>
-                                <Field name="chapters" label="CH#:" line />
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+                <div className="tm-old-left-logo tm-old-eighteen">
+                    <Logo initialSize={84} />
+                    <div className="tm-old-eighteen-content">
+                        <div className="tm-old-rounded">
+                            <SchoolName />
+                        </div>
+                        <Address />
+                        <div className="tm-old-underlined-fields tm-old-eighteen-fields">
+                            <Field name="studentName" label="Name:" />
+                            <Field name="fatherName" label="Father Name:" />
+                            <Field name="rollNo" label="Roll No:" />
+                            <Field name="section" label="Section:" />
+                        </div>
+                        <div className="tm-old-underlined-fields tm-old-eighteen-fields">
+                            <Field name="className" label="Class:" />
+                            <Field name="subject" label="Subject:" />
+                            <Field name="marks" label="total Marks:" />
+                            <Field name="duration" label="Time:" />
+                        </div>
+                        <div className="tm-old-underlined-fields tm-old-eighteen-fields tm-old-eighteen-last">
+                            <Field name="chapters" label="CH#" />
+                            <Field name="type" label="Exam:" />
+                        </div>
+                    </div>
+                </div>
             );
         default:
             return null;
