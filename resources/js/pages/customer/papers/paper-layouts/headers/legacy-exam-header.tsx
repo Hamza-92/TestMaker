@@ -188,6 +188,34 @@ function Cells({ children }: { children: ReactNode }) {
     return <div className="tm-old-cells">{children}</div>;
 }
 
+function BoxedField({
+    name,
+    label,
+    className,
+}: {
+    name: LegacyField;
+    label: string;
+    className?: string;
+}) {
+    const { chapterNumbers, onChapterNumbersChange } = useLegacy();
+
+    return (
+        <fieldset className={className}>
+            <legend>{label}</legend>
+            {name === 'chapters' ? (
+                <RichTextField
+                    value={chapterNumbers}
+                    ariaLabel={label}
+                    readOnly={!onChapterNumbersChange}
+                    onChange={(value) => onChapterNumbersChange?.(value)}
+                />
+            ) : (
+                <Field name={name} ariaLabel={label} />
+            )}
+        </fieldset>
+    );
+}
+
 function ScoreGrid({ kind }: { kind: 'office' | 'subjective' }) {
     const { header } = useLegacy();
     const count = kind === 'office' ? 15 : 12;
@@ -198,11 +226,18 @@ function ScoreGrid({ kind }: { kind: 'office' | 'subjective' }) {
 
     return (
         <table className="tm-old-score-grid" aria-label="Marks record">
-            {kind === 'office' && (
+            {kind === 'office' ? (
                 <colgroup>
                     <col style={{ width: '14.6%' }} />
                     <col span={count} style={{ width: '3.9%' }} />
                     <col span={2} style={{ width: '13.45%' }} />
+                </colgroup>
+            ) : (
+                <colgroup>
+                    <col span={9} className="tm-old-subjective-number" />
+                    <col span={3} className="tm-old-subjective-later-number" />
+                    <col className="tm-old-subjective-category" />
+                    <col span={3} className="tm-old-subjective-marks" />
                 </colgroup>
             )}
             <tbody>
@@ -210,9 +245,7 @@ function ScoreGrid({ kind }: { kind: 'office' | 'subjective' }) {
                     <tr>
                         <th colSpan={12}>Subjective Part</th>
                         {trailingColumns.map((column) => (
-                            <th key={column} rowSpan={2}>
-                                {column}
-                            </th>
+                            <th key={column}>{column}</th>
                         ))}
                     </tr>
                 )}
@@ -223,32 +256,31 @@ function ScoreGrid({ kind }: { kind: 'office' | 'subjective' }) {
                             {index + 1}
                         </th>
                     ))}
-                    {kind === 'office' &&
+                    {kind === 'office' ? (
                         trailingColumns.map((column) => (
                             <th key={column} scope="col">
                                 {column}
                             </th>
-                        ))}
-                </tr>
-                <tr>
-                    {kind === 'office' && <th scope="row">Total Marks</th>}
-                    {Array.from({ length: count }, (_, index) => (
-                        <td key={index} />
-                    ))}
-                    {kind === 'office' ? (
-                        <>
-                            <td>{header.marks}</td>
-                            <td>{header.marks}</td>
-                        </>
+                        ))
                     ) : (
                         <>
-                            <th>T. Marks</th>
+                            <th scope="row">T. Marks</th>
                             <td />
                             <td />
                             <td />
                         </>
                     )}
                 </tr>
+                {kind === 'office' && (
+                    <tr>
+                        <th scope="row">Total Marks</th>
+                        {Array.from({ length: count }, (_, index) => (
+                            <td key={index} />
+                        ))}
+                        <td>{header.marks}</td>
+                        <td>{header.marks}</td>
+                    </tr>
+                )}
                 <tr>
                     {kind === 'office' && <th scope="row">Obtained Marks</th>}
                     {Array.from({ length: count }, (_, index) => (
@@ -1190,105 +1222,33 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
         case 15:
             return (
                 <div className="tm-old-fifteen">
-                    <div className="tm-old-fifteen-school">
-                        <SchoolBlock />
+                    <SchoolBlock />
+                    <div className="tm-old-fifteen-body">
+                        <Logo initialSize={72} />
+                        <div className="tm-old-fifteen-fields">
+                            <BoxedField
+                                name="studentName"
+                                label="Student Name:"
+                            />
+                            <BoxedField name="rollNo" label="Roll Number:" />
+                            <BoxedField name="className" label="Class Name:" />
+                            <BoxedField name="paperCode" label="Paper Code:" />
+                            <BoxedField name="subject" label="Subject Name:" />
+                            <BoxedField name="duration" label="Time Allowed:" />
+                            <BoxedField name="marks" label="Total Marks:" />
+                            <BoxedField name="date" label="Exam Date:" />
+                            <BoxedField
+                                name="examSyllabus"
+                                label="Exam Syllabus:"
+                                className="tm-old-fifteen-syllabus"
+                            />
+                            <BoxedField
+                                name="chapters"
+                                label="Chapter:"
+                                className="tm-old-fifteen-chapters"
+                            />
+                        </div>
                     </div>
-                    <table className="tm-old-table tm-old-floating-table">
-                        <tbody>
-                            <tr>
-                                <td rowSpan={3} className="tm-old-logo-cell">
-                                    <Logo />
-                                </td>
-                                <td>
-                                    <Field
-                                        name="studentName"
-                                        label="Student Name"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                                <td>
-                                    <Field
-                                        name="rollNo"
-                                        label="Roll Number"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                                <td>
-                                    <Field
-                                        name="className"
-                                        label="Class Name"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                                <td>
-                                    <Field
-                                        name="paperCode"
-                                        label="Paper Code"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                                <td rowSpan={3} className="tm-old-logo-cell">
-                                    <Logo />
-                                </td>
-                            </tr>
-                            <tr>
-                                <td>
-                                    <Field
-                                        name="subject"
-                                        label="Subject Name"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                                <td>
-                                    <Field
-                                        name="duration"
-                                        label="Time Allowed"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                                <td>
-                                    <Field
-                                        name="marks"
-                                        label="Total Marks"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                                <td>
-                                    <Field
-                                        name="date"
-                                        label="Exam Date"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                            </tr>
-                            <tr>
-                                <td colSpan={3}>
-                                    <Field
-                                        name="examSyllabus"
-                                        label="Exam Syllabus"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                                <td>
-                                    <Field
-                                        name="chapters"
-                                        label="Chapter"
-                                        line
-                                        stacked
-                                    />
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
                 </div>
             );
         case 16:
@@ -1345,91 +1305,82 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
         case 17:
             return (
                 <div className="tm-old-seventeen">
-                    <table className="tm-old-table tm-old-no-lines">
-                        <tbody>
-                            <tr>
-                                <td className="tm-old-logo-cell">
-                                    <Logo />
-                                </td>
-                                <td colSpan={3}>
-                                    <SchoolName />
-                                </td>
-                            </tr>
-                            <tr>
-                                <td colSpan={4} className="tm-old-centered">
-                                    <Field name="type" />{' '}
-                                    <Field name="chapters" label="CH#:" />
-                                </td>
-                            </tr>
-                            <tr>
-                                <td>
-                                    <Field name="subject" label="Subject:" />
-                                </td>
-                                <td>
-                                    <Field name="duration" label="Time:" />
-                                </td>
-                                <td>
-                                    <Field name="marks" label="Total Marks:" />
-                                </td>
-                                <td>
-                                    <Field name="date" label="Date:" />
-                                </td>
-                            </tr>
-                            <tr>
-                                <td colSpan={2}>
-                                    <Field
-                                        name="studentName"
-                                        label="Student Name:"
-                                        line
-                                    />
-                                </td>
-                                <td colSpan={2}>
-                                    <Field
-                                        name="fatherName"
-                                        label="Father's Name:"
-                                        line
-                                    />
-                                </td>
-                            </tr>
-                            <tr>
-                                <td>
-                                    <Field name="className" label="Class:" />
-                                </td>
-                                <td>
-                                    <Field
-                                        name="section"
-                                        label="Section:"
-                                        line
-                                    />
-                                </td>
-                                <td colSpan={2}>
-                                    <Field
-                                        name="registrationNumber"
-                                        label="Reg. No.:"
-                                        line
-                                    />
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
+                    <div className="tm-old-seventeen-branding">
+                        <Logo initialSize={72} />
+                        <div>
+                            <SchoolName />
+                            <div className="tm-old-seventeen-course">
+                                <Field name="type" ariaLabel="Term" />
+                                <Field name="chapters" label="CH# :" />
+                            </div>
+                        </div>
+                    </div>
+                    <div className="tm-old-seventeen-details">
+                        <div className="tm-old-seventeen-row">
+                            <Field name="subject" label="Subject:" />
+                            <Field name="duration" label="Time:" />
+                            <Field name="marks" label="Total: Marks" />
+                            <span className="tm-old-seventeen-write">
+                                <Field name="date" label="Date:" />
+                            </span>
+                        </div>
+                        <div className="tm-old-seventeen-row">
+                            <span className="tm-old-seventeen-write">
+                                <Field
+                                    name="studentName"
+                                    label="Student Name:"
+                                />
+                            </span>
+                            <span className="tm-old-seventeen-write">
+                                <Field
+                                    name="fatherName"
+                                    label="Father's Name:"
+                                />
+                            </span>
+                        </div>
+                        <div className="tm-old-seventeen-row">
+                            <Field name="className" label="Class:" />
+                            <span className="tm-old-seventeen-write">
+                                <Field name="section" label="Section:" />
+                            </span>
+                            <span className="tm-old-seventeen-write">
+                                <Field
+                                    name="registrationNumber"
+                                    label="Reg. No.:"
+                                />
+                            </span>
+                        </div>
+                    </div>
                     <ScoreGrid kind="subjective" />
-                    <Cells>
-                        <Field
-                            name="supervisor"
-                            label="Supervisor's Name:"
-                            line
-                        />
-                        <Field
-                            name="obtainedMarks"
-                            label="Checking Marks:"
-                            line
-                        />
-                        <Field
-                            name="obtainedMarks"
-                            label="Rechecking Marks:"
-                            line
-                        />
-                    </Cells>
+                    <div className="tm-old-seventeen-signatures">
+                        {[
+                            [
+                                "Supervisor's Name:",
+                                "Supervisor's Sign:",
+                                'No. of Extra Sheets:',
+                            ],
+                            [
+                                'Checking Marks:',
+                                "Checker's Sign:",
+                                'Rechecking Marks:',
+                            ],
+                        ].map((labels) => (
+                            <div
+                                key={labels[0]}
+                                className="tm-old-seventeen-row"
+                            >
+                                {labels.map((label) => (
+                                    <span
+                                        key={label}
+                                        className="tm-old-seventeen-signature"
+                                    >
+                                        {label}
+                                        <span aria-hidden="true" />
+                                    </span>
+                                ))}
+                            </div>
+                        ))}
+                    </div>
                 </div>
             );
         case 18:
