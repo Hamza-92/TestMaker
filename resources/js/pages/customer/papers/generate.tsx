@@ -4266,14 +4266,28 @@ export default function GeneratePaper({
         [chapterGroups],
     );
 
-    const topicWiseColumns = useMemo(
-        () =>
-            splitChapterColumns(
-                chapterGroups.flatMap((group) => group.items),
-                (chapter) => 68 + Math.max(chapter.topics.length, 1) * 34,
-            ),
-        [chapterGroups],
-    );
+    const topicWiseColumns = useMemo<[Chapter[], Chapter[]]>(() => {
+        const columns: [Chapter[], Chapter[]] = [[], []];
+        const heights: [number, number] = [0, 0];
+        let activeColumn: 0 | 1 = 0;
+
+        for (const chapter of chapters ?? []) {
+            const chapterHeight = 68 + Math.max(chapter.topics.length, 1) * 34;
+            const otherColumn: 0 | 1 = activeColumn === 0 ? 1 : 0;
+
+            if (
+                columns[0].length > 0 &&
+                heights[activeColumn] + chapterHeight > heights[otherColumn]
+            ) {
+                activeColumn = otherColumn;
+            }
+
+            columns[activeColumn].push(chapter);
+            heights[activeColumn] += chapterHeight;
+        }
+
+        return columns;
+    }, [chapters]);
 
     useEffect(() => {
         const sentinel = footerSentinelRef.current;
@@ -9668,34 +9682,19 @@ export default function GeneratePaper({
                                                             </div>
                                                         </>
                                                     ) : (
-                                                        <>
-                                                            <div
-                                                                className="space-y-4 lg:hidden"
-                                                                dir={
-                                                                    isUrduChapterMedium
-                                                                        ? 'rtl'
-                                                                        : 'ltr'
-                                                                }
-                                                            >
-                                                                {chapterGroups
-                                                                    .flatMap(
-                                                                        (
-                                                                            group,
-                                                                        ) =>
-                                                                            group.items,
-                                                                    )
-                                                                    .map(
-                                                                        renderChapterCard,
-                                                                    )}
+                                                        <div
+                                                            dir={
+                                                                isUrduChapterMedium
+                                                                    ? 'rtl'
+                                                                    : 'ltr'
+                                                            }
+                                                        >
+                                                            <div className="space-y-4 lg:hidden">
+                                                                {chapters.map(
+                                                                    renderChapterCard,
+                                                                )}
                                                             </div>
-                                                            <div
-                                                                className="hidden gap-4 lg:grid lg:grid-cols-2"
-                                                                dir={
-                                                                    isUrduChapterMedium
-                                                                        ? 'rtl'
-                                                                        : 'ltr'
-                                                                }
-                                                            >
+                                                            <div className="hidden gap-4 lg:grid lg:grid-cols-2">
                                                                 <div className="space-y-4">
                                                                     {topicWiseColumns[0].map(
                                                                         renderChapterCard,
@@ -9707,7 +9706,7 @@ export default function GeneratePaper({
                                                                     )}
                                                                 </div>
                                                             </div>
-                                                        </>
+                                                        </div>
                                                     )}
                                                 </>
                                             )}
