@@ -371,6 +371,8 @@ interface ExportOptions {
     copiesPerPaper?: number;
     /** Use the quicker customer paper download path. */
     fastPdf?: boolean;
+    /** Capture each page with browser-rendered text, while still reusing copies. */
+    capturePagesIndividually?: boolean;
     onProgress?: (message: string) => void;
     onMissingImages?: (count: number) => void;
     /** Used by browser regression checks without triggering a download. */
@@ -385,6 +387,7 @@ export async function downloadPaperPdf({
     sideBySidePairs = 0,
     copiesPerPaper = 1,
     fastPdf = false,
+    capturePagesIndividually = false,
     onProgress,
     onMissingImages,
     save = true,
@@ -717,6 +720,7 @@ export async function downloadPaperPdf({
             // and for single-page papers, which already need only one capture.
             if (
                 reusePdfPages &&
+                !capturePagesIndividually &&
                 needsPageBreak &&
                 !geometry.forcedBreaks.length &&
                 !tableHeaders.length &&

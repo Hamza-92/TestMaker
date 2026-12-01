@@ -7084,6 +7084,7 @@ export default function GeneratePaper({
                 sideBySidePairs: sideBySide ? settings.printCopies : 0,
                 copiesPerPaper: sideBySide ? 1 : settings.printCopies,
                 fastPdf: true,
+                capturePagesIndividually: autoDownloadPdf,
                 onMissingImages: (count) => {
                     missingImages = count;
                 },
