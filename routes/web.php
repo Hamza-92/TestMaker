@@ -530,6 +530,7 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
 
         // â”€â”€â”€ Questions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         Route::get('superadmin/questions', [QuestionBrowseController::class, 'index'])->name('superadmin.questions')->middleware('permission:questions.view');
+        Route::get('superadmin/questions/duplicates', [QuestionBrowseController::class, 'duplicates'])->name('superadmin.questions.duplicates')->middleware('permission:questions.view');
         Route::get('superadmin/questions/patterns/{pattern}', [QuestionBrowseController::class, 'classes'])->name('superadmin.questions.browse.classes')->middleware('permission:questions.view');
         Route::get('superadmin/questions/patterns/{pattern}/classes/{schoolClass}', [QuestionBrowseController::class, 'subjects'])->name('superadmin.questions.browse.subjects')->middleware('permission:questions.view');
         Route::get('superadmin/questions/patterns/{pattern}/classes/{schoolClass}/subjects/{subject}', [QuestionBrowseController::class, 'chapters'])->name('superadmin.questions.browse.chapters')->middleware('permission:questions.view');

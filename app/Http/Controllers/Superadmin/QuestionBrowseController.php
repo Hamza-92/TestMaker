@@ -11,7 +11,9 @@ use App\Models\QuestionType;
 use App\Models\SchoolClass;
 use App\Models\Subject;
 use App\Models\Topic;
+use App\Support\Questions\QuestionDuplicateFinder;
 use App\Support\Questions\QuestionTypeSchemaRegistry;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -33,14 +35,40 @@ class QuestionBrowseController extends Controller
             ])->all());
     }
 
+    public function duplicates(Request $request, QuestionDuplicateFinder $finder): Response
+    {
+        $request->validate([
+            'pattern_id' => ['required_with:class_id', 'integer', 'min:1'],
+            'class_id' => ['required_with:subject_id', 'integer', 'min:1'],
+            'subject_id' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        $patternId = $request->integer('pattern_id') ?: null;
+        $classId = $request->integer('class_id') ?: null;
+        $subjectId = $request->integer('subject_id') ?: null;
+
+        $patterns = Pattern::query()->ordered()->get(['id', 'name']);
+        abort_if($patternId !== null && ! $patterns->contains('id', $patternId), 404);
+        $classes = $patternId === null ? collect() : $this->classesForPattern($patternId)->get(['id', 'name']);
+        abort_if($classId !== null && ! $classes->contains('id', $classId), 404);
+        $subjects = $classId === null ? collect() : $this->subjectsForClass($patternId, $classId)->get(['id', 'name_eng', 'name_ur']);
+        abort_if($subjectId !== null && ! $subjects->contains('id', $subjectId), 404);
+
+        return Inertia::render('superadmin/questions/duplicates', [
+            'patterns' => $patterns,
+            'classes' => $classes,
+            'subjects' => $subjects,
+            'scope' => [
+                'pattern_id' => $patternId,
+                'class_id' => $classId,
+                'subject_id' => $subjectId,
+            ],
+            'results' => $subjectId === null ? null : $finder->scan($patternId, $classId, $subjectId),
+        ]);
+    }
+
     public function classes(Pattern $pattern): Response
     {
-        $classes = SchoolClass::query()
-            ->where(function ($query) use ($pattern): void {
-                $query->whereIn('id', DB::table('pattern_classes')->select('class_id')->where('pattern_id', $pattern->id))
-                    ->orWhereIn('id', Chapter::query()->select('class_id')->where('pattern_id', $pattern->id));
-            })
-            ->ordered()->get(['id', 'name']);
+        $classes = $this->classesForPattern($pattern->id)->get(['id', 'name']);
 
         return $this->browse('classes', $pattern->name, $classes
             ->map(fn (SchoolClass $class) => [
@@ -53,14 +81,7 @@ class QuestionBrowseController extends Controller
     public function subjects(Pattern $pattern, SchoolClass $schoolClass): Response
     {
         $this->ensureClass($pattern, $schoolClass);
-        $subjects = Subject::query()
-            ->where(function ($query) use ($pattern, $schoolClass): void {
-                $query->whereIn('id', ClassSubject::query()->select('subject_id')
-                    ->where('pattern_id', $pattern->id)->where('class_id', $schoolClass->id))
-                    ->orWhereIn('id', Chapter::query()->select('subject_id')
-                        ->where('pattern_id', $pattern->id)->where('class_id', $schoolClass->id));
-            })
-            ->orderBy('name_eng')->orderBy('id')->get(['id', 'name_eng', 'name_ur']);
+        $subjects = $this->subjectsForClass($pattern->id, $schoolClass->id)->get(['id', 'name_eng', 'name_ur']);
 
         return $this->browse('subjects', $schoolClass->name, $subjects
             ->map(fn (Subject $subject) => [
@@ -69,6 +90,28 @@ class QuestionBrowseController extends Controller
                 'detail' => $subject->name_ur,
                 'href' => route('superadmin.questions.browse.chapters', [$pattern, $schoolClass, $subject], false),
             ])->all(), $this->crumbs($pattern, $schoolClass));
+    }
+
+    private function classesForPattern(int $patternId): Builder
+    {
+        return SchoolClass::query()
+            ->where(function ($query) use ($patternId): void {
+                $query->whereIn('id', DB::table('pattern_classes')->select('class_id')->where('pattern_id', $patternId))
+                    ->orWhereIn('id', Chapter::query()->select('class_id')->where('pattern_id', $patternId));
+            })
+            ->ordered();
+    }
+
+    private function subjectsForClass(int $patternId, int $classId): Builder
+    {
+        return Subject::query()
+            ->where(function ($query) use ($patternId, $classId): void {
+                $query->whereIn('id', ClassSubject::query()->select('subject_id')
+                    ->where('pattern_id', $patternId)->where('class_id', $classId))
+                    ->orWhereIn('id', Chapter::query()->select('subject_id')
+                        ->where('pattern_id', $patternId)->where('class_id', $classId));
+            })
+            ->orderBy('name_eng')->orderBy('id');
     }
 
     public function chapters(Pattern $pattern, SchoolClass $schoolClass, Subject $subject): Response
@@ -213,19 +256,10 @@ class QuestionBrowseController extends Controller
 
         $rows = $items->getCollection()->map(function (Question $question): array {
             $type = QuestionTypeSchemaRegistry::typeForQuestion($question, $question->questionType);
-            $hasStatement = filled($question->statement_en) || filled($question->statement_ur);
-            $fallback = $hasStatement ? '' : QuestionTypeSchemaRegistry::summarize(
-                $type,
-                QuestionTypeSchemaRegistry::contentFromQuestion($question, $type),
-            );
 
             return [
                 'id' => $question->id,
-                'summary_text' => $fallback ?: ($hasStatement ? '' : 'Question #'.$question->id),
-                'statement_en' => $question->statement_en,
-                'statement_ur' => $question->statement_ur,
-                'description_en' => $question->description_en ?: ($question->content['shared_en'] ?? $question->content['guidance_en'] ?? null),
-                'description_ur' => $question->description_ur ?: ($question->content['shared_ur'] ?? $question->content['guidance_ur'] ?? null),
+                ...QuestionTypeSchemaRegistry::preview($question, $type),
                 'question_type' => [
                     'id' => $question->question_type_id,
                     'name' => $question->questionType->name,

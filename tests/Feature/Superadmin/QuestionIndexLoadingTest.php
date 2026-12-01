@@ -453,6 +453,103 @@ it('enforces view and edit permissions on the JSON endpoints', function () {
     $this->getJson(route('superadmin.questions.list-types'))->assertForbidden();
 });
 
+it('finds matching legacy and structured questions across chapters in the selected subject', function () {
+    $context = questionLoadingContext();
+    $other = questionLoadingContext();
+    $scope = [
+        'pattern_id' => $context['pattern']->id,
+        'class_id' => $context['class']->id,
+        'subject_id' => $context['subject']->id,
+    ];
+    $chapter = Chapter::create($scope + ['name' => 'Plant cells', 'chapter_number' => 2, 'status' => 1]);
+    $choices = [
+        ['text_en' => 'Cell', 'text_ur' => 'خلیہ', 'is_correct' => true],
+        ['text_en' => 'Tissue', 'text_ur' => 'بافت', 'is_correct' => false],
+    ];
+    $legacy = loadingQuestion($context, ['statement_en' => 'Which is the basic unit?', 'statement_ur' => 'بنیادی اکائی کیا ہے؟']);
+    foreach ($choices as $index => $choice) {
+        $legacy->options()->create($choice + ['sort_order' => $index + 1]);
+    }
+    $content = [
+        'options' => $choices,
+        'prompt_ur' => 'بنیادی اکائی کیا ہے؟',
+        'prompt_en' => '<p>Which is&nbsp; the basic unit?</p>',
+    ];
+    $duplicate = loadingQuestion($context, [
+        'chapter_id' => $chapter->id,
+        'topic_id' => null,
+        'statement_en' => $content['prompt_en'],
+        'statement_ur' => $content['prompt_ur'],
+        'description_en' => '<p>Use the diagram.</p>',
+        'content' => $content,
+        'source' => Question::SOURCE_ADDITIONAL,
+        'status' => 0,
+    ]);
+    loadingQuestion($other, ['content' => $content]);
+    $content['options'][0]['text_en'] = 'Organ';
+    loadingQuestion($context, ['content' => $content]);
+
+    $this->actingAs($context['admin'])->get(route('superadmin.questions.duplicates', $scope))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('superadmin/questions/duplicates')
+        ->where('results.scanned', 3)
+        ->where('results.matchingQuestions', 2)
+        ->where('results.groups.total', 1)
+        ->has('results.groups.data.0.questions', 2)
+        ->where('results.groups.data.0.questions.0.id', $legacy->id)
+        ->where('results.groups.data.0.questions.0.statement_en', 'Which is the basic unit?')
+        ->where('results.groups.data.0.questions.1.id', $duplicate->id)
+        ->where('results.groups.data.0.questions.1.statement_en', $content['prompt_en'])
+        ->where('results.groups.data.0.questions.1.statement_ur', $content['prompt_ur'])
+        ->where('results.groups.data.0.questions.1.description_en', '<p>Use the diagram.</p>')
+        ->where('results.groups.data.0.questions.1.chapter', 'Plant cells')
+        ->where('results.groups.data.0.questions.1.active', false));
+});
+
+it('keeps image markup in duplicate previews when questions have no statement', function () {
+    $context = questionLoadingContext();
+    $context['type']->update(['options_only' => true]);
+    $image = '<img src="/storage/questions/diagram.png" alt="Diagram">';
+    $option = ['text_en' => $image, 'is_correct' => true];
+    $legacy = loadingQuestion($context, ['statement_en' => null]);
+    $legacy->options()->create($option + ['sort_order' => 1]);
+    loadingQuestion($context, ['statement_en' => null, 'content' => ['options' => [$option]]]);
+
+    $this->actingAs($context['admin'])->get(route('superadmin.questions.duplicates', [
+        'pattern_id' => $context['pattern']->id,
+        'class_id' => $context['class']->id,
+        'subject_id' => $context['subject']->id,
+    ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('results.groups.data.0.questions', 2)
+        ->where('results.groups.data.0.questions.0.summary_text', $image)
+        ->where('results.groups.data.0.questions.1.summary_text', $image));
+});
+
+it('resolves duplicate scan filters within their parents and requires question view access', function () {
+    $context = questionLoadingContext();
+    $other = questionLoadingContext();
+    $path = route('superadmin.questions.duplicates');
+    $scope = [
+        'pattern_id' => $context['pattern']->id,
+        'class_id' => $context['class']->id,
+    ];
+
+    $this->actingAs($context['admin'])->get($path)
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('patterns', 2)->has('classes', 0)->has('subjects', 0)->where('results', null));
+    $this->get(route('superadmin.questions.duplicates', $scope))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('classes.0.id', $context['class']->id)->where('subjects.0.id', $context['subject']->id)->where('results', null));
+    $this->get(route('superadmin.questions.duplicates', $scope + ['subject_id' => $context['subject']->id]))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('results.scanned', 0)->where('results.groups.total', 0));
+    $this->get(route('superadmin.questions.duplicates', $scope + ['subject_id' => $other['subject']->id]))->assertNotFound();
+    $this->getJson(route('superadmin.questions.duplicates', ['class_id' => $context['class']->id]))->assertJsonValidationErrors('pattern_id');
+
+    $restricted = User::factory()->create(['user_type' => UserType::SuperAdmin->value, 'created_by' => $context['admin']->id]);
+    $this->actingAs($restricted)->get($path)->assertForbidden();
+});
+
 it('navigates scoped tables and paginates only the selected topic questions', function () {
     $context = questionLoadingContext();
     $this->actingAs($context['admin']);

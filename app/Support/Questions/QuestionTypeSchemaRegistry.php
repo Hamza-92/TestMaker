@@ -625,6 +625,20 @@ class QuestionTypeSchemaRegistry
         };
     }
 
+    public static function preview(Question $question, QuestionType $type): array
+    {
+        $hasStatement = filled($question->statement_en) || filled($question->statement_ur);
+        $fallback = $hasStatement ? '' : self::summarize($type, self::contentFromQuestion($question, $type));
+
+        return [
+            'summary_text' => $fallback ?: ($hasStatement ? '' : 'Question #'.$question->id),
+            'statement_en' => $question->statement_en,
+            'statement_ur' => $question->statement_ur,
+            'description_en' => $question->description_en ?: ($question->content['shared_en'] ?? $question->content['guidance_en'] ?? null),
+            'description_ur' => $question->description_ur ?: ($question->content['shared_ur'] ?? $question->content['guidance_ur'] ?? null),
+        ];
+    }
+
     public static function summarize(QuestionType $questionType, array $content): string
     {
         $schema = self::resolve($questionType->schema_key, $questionType->is_objective, [
