@@ -42,10 +42,14 @@ import type { QuestionBreadcrumb } from './path-breadcrumbs';
 import { QuestionFormSelect } from './question-form-select';
 import { fetchQuestionJson } from './use-question-options';
 
-const QuestionFormUiContext = createContext(false);
+const QuestionFormUiContext = createContext({
+    modern: false,
+    imageUploadUrl: '/superadmin/questions/images',
+    preserveImageUrls: false,
+});
 
 function Input(props: ComponentProps<typeof LegacyInput>) {
-    return useContext(QuestionFormUiContext) ? (
+    return useContext(QuestionFormUiContext).modern ? (
         <TmInput {...props} />
     ) : (
         <LegacyInput {...props} />
@@ -57,7 +61,7 @@ function Button({
     size,
     ...props
 }: ComponentProps<typeof LegacyButton>) {
-    const modern = useContext(QuestionFormUiContext);
+    const modern = useContext(QuestionFormUiContext).modern;
 
     if (!modern) {
         return <LegacyButton variant={variant} size={size} {...props} />;
@@ -73,7 +77,7 @@ function Button({
 }
 
 function Badge({ variant, ...props }: ComponentProps<typeof LegacyBadge>) {
-    return useContext(QuestionFormUiContext) ? (
+    return useContext(QuestionFormUiContext).modern ? (
         <TmBadge tone="neutral" {...props} />
     ) : (
         <LegacyBadge variant={variant} {...props} />
@@ -240,6 +244,8 @@ interface QuestionFormProps {
     submitting?: boolean;
     hideActions?: boolean;
     formId?: string;
+    imageUploadUrl?: string;
+    submissionMode?: 'customer' | 'review';
 }
 
 const textareaClassName =
@@ -255,7 +261,7 @@ function AutoTextarea({
     dir?: string;
 }) {
     const ref = useRef<HTMLTextAreaElement>(null);
-    const modern = useContext(QuestionFormUiContext);
+    const modern = useContext(QuestionFormUiContext).modern;
 
     useEffect(() => {
         const el = ref.current;
@@ -296,7 +302,9 @@ function RichContentControl({
     multiline?: boolean;
 }) {
     const [editing, setEditing] = useState(false);
-    const modern = useContext(QuestionFormUiContext);
+    const { modern, imageUploadUrl, preserveImageUrls } = useContext(
+        QuestionFormUiContext,
+    );
     const hasMarkup = /<\/?[a-z][^>]*>/i.test(value);
 
     return (
@@ -352,7 +360,8 @@ function RichContentControl({
                         question={{ text: value }}
                         title="Edit question content"
                         saveLabel="Use content"
-                        imageUploadUrl="/superadmin/questions/images"
+                        imageUploadUrl={imageUploadUrl}
+                        preserveImageUrls={preserveImageUrls}
                         onClose={() => setEditing(false)}
                         onSave={(html) => {
                             onChange(html);
@@ -429,14 +438,20 @@ function Field({
     label,
     required,
     error,
+    hidden,
     children,
 }: {
     label: string;
     required?: boolean;
     error?: string;
+    hidden?: boolean;
     children: ReactNode;
 }) {
-    const modern = useContext(QuestionFormUiContext);
+    const modern = useContext(QuestionFormUiContext).modern;
+
+    if (hidden) {
+        return null;
+    }
 
     return (
         <div className="min-w-0 space-y-1.5">
@@ -498,6 +513,8 @@ export function QuestionForm({
     submitting = false,
     hideActions = false,
     formId,
+    imageUploadUrl = '/superadmin/questions/images',
+    submissionMode,
 }: QuestionFormProps) {
     const [chapterOptions, setChapterOptions] = useState(chapters);
     const [allChaptersLoaded, setAllChaptersLoaded] = useState(false);
@@ -1504,7 +1521,13 @@ export function QuestionForm({
     };
 
     return (
-        <QuestionFormUiContext.Provider value={embedded}>
+        <QuestionFormUiContext.Provider
+            value={{
+                modern: embedded,
+                imageUploadUrl,
+                preserveImageUrls: Boolean(submissionMode),
+            }}
+        >
             <div
                 className={
                     embedded
@@ -1607,7 +1630,9 @@ export function QuestionForm({
                                             options={chapterOptions.map(
                                                 (chapter) => ({
                                                     value: String(chapter.id),
-                                                    label: `${chapter.subject.name_eng} — ${chapterTitle(chapter)} · ${chapter.class.name}`,
+                                                    label: submissionMode
+                                                        ? chapter.name
+                                                        : `${chapter.subject.name_eng} — ${chapterTitle(chapter)} · ${chapter.class.name}`,
                                                 }),
                                             )}
                                             value={form.data.chapter_id}
@@ -1710,6 +1735,8 @@ export function QuestionForm({
                                 >
                                     {embedded ? (
                                         <QuestionFormSelect
+                                            searchable={Boolean(submissionMode)}
+                                            searchPlaceholder="Search topics"
                                             placeholder={
                                                 availableTopics.length === 0
                                                     ? 'No topics'
@@ -1782,6 +1809,8 @@ export function QuestionForm({
                             <Field label="Source" error={form.errors.source}>
                                 {embedded ? (
                                     <QuestionFormSelect
+                                        searchable={Boolean(submissionMode)}
+                                        searchPlaceholder="Search sources"
                                         placeholder="Select source"
                                         options={[
                                             {
@@ -1835,6 +1864,8 @@ export function QuestionForm({
                             >
                                 {embedded ? (
                                     <QuestionFormSelect
+                                        searchable={Boolean(submissionMode)}
+                                        searchPlaceholder="Search mediums"
                                         placeholder="Select medium"
                                         options={mediumOptions.map(
                                             (medium) => ({
@@ -1878,16 +1909,22 @@ export function QuestionForm({
                             </Field>
 
                             <Field
+                                hidden={submissionMode === 'customer'}
                                 required
                                 label="Status"
                                 error={form.errors.status}
                             >
                                 {embedded ? (
                                     <QuestionFormSelect
+                                        searchable={Boolean(submissionMode)}
+                                        searchPlaceholder="Search statuses"
                                         placeholder="Select status"
                                         options={[
                                             { value: '1', label: 'Active' },
-                                            { value: '0', label: 'Inactive' },
+                                            {
+                                                value: '0',
+                                                label: 'Inactive',
+                                            },
                                         ]}
                                         value={form.data.status}
                                         onValueChange={(value) =>
@@ -1916,6 +1953,7 @@ export function QuestionForm({
                                 )}
                             </Field>
                             <Field
+                                hidden={Boolean(submissionMode)}
                                 label="QAT source"
                                 error={form.errors.is_past_qat_paper}
                             >
@@ -1938,38 +1976,65 @@ export function QuestionForm({
                             </Field>
                             {selectedType && !selectedType.is_objective && (
                                 <Field label="Verse layout">
-                                    <Select
-                                        value={
-                                            form.data.content
-                                                .verse_layout_override ??
-                                            'default'
-                                        }
-                                        onValueChange={(value) =>
-                                            setContentValue(
-                                                'verse_layout_override',
-                                                value,
-                                            )
-                                        }
-                                    >
-                                        <SelectTrigger className="w-full">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="default">
-                                                Question type default (
-                                                {selectedType.verse_layout
-                                                    ? 'on'
-                                                    : 'off'}
+                                    {submissionMode ? (
+                                        <QuestionFormSelect
+                                            searchable
+                                            searchPlaceholder="Search verse layouts"
+                                            placeholder="Select verse layout"
+                                            options={[
+                                                {
+                                                    value: 'default',
+                                                    label: `Question type default (${selectedType.verse_layout ? 'on' : 'off'})`,
+                                                },
+                                                { value: 'on', label: 'On' },
+                                                { value: 'off', label: 'Off' },
+                                            ]}
+                                            value={
+                                                form.data.content
+                                                    .verse_layout_override ??
+                                                'default'
+                                            }
+                                            onValueChange={(value) =>
+                                                setContentValue(
+                                                    'verse_layout_override',
+                                                    value,
                                                 )
-                                            </SelectItem>
-                                            <SelectItem value="on">
-                                                On
-                                            </SelectItem>
-                                            <SelectItem value="off">
-                                                Off
-                                            </SelectItem>
-                                        </SelectContent>
-                                    </Select>
+                                            }
+                                        />
+                                    ) : (
+                                        <Select
+                                            value={
+                                                form.data.content
+                                                    .verse_layout_override ??
+                                                'default'
+                                            }
+                                            onValueChange={(value) =>
+                                                setContentValue(
+                                                    'verse_layout_override',
+                                                    value,
+                                                )
+                                            }
+                                        >
+                                            <SelectTrigger className="w-full">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="default">
+                                                    Question type default (
+                                                    {selectedType.verse_layout
+                                                        ? 'on'
+                                                        : 'off'}
+                                                    )
+                                                </SelectItem>
+                                                <SelectItem value="on">
+                                                    On
+                                                </SelectItem>
+                                                <SelectItem value="off">
+                                                    Off
+                                                </SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    )}
                                 </Field>
                             )}
                         </div>

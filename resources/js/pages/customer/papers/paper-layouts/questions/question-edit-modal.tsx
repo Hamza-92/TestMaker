@@ -45,6 +45,7 @@ interface QuestionEditModalProps {
         passageEdits: PassageQuestionEdit[],
     ) => void;
     imageUploadUrl?: string;
+    preserveImageUrls?: boolean;
 }
 
 interface EquationDialogState {
@@ -264,6 +265,7 @@ export function QuestionEditModal({
     onClose,
     onSave,
     imageUploadUrl,
+    preserveImageUrls = false,
 }: QuestionEditModalProps) {
     const editorRef = useRef<TinyMCEEditor | null>(null);
     const initialEditorHtml = useRef('');
@@ -502,6 +504,7 @@ export function QuestionEditModal({
                 }}
                 init={{
                     branding: false,
+                    convert_urls: !preserveImageUrls,
                     browser_spellcheck: true,
                     content_css:
                         '/vendor/tinymce/skins/content/default/content.min.css',

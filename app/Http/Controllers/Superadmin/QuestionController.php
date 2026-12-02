@@ -18,6 +18,8 @@ use App\Models\SchoolClass;
 use App\Models\Subject;
 use App\Models\Topic;
 use App\Support\Questions\QuestionBulkImporter;
+use App\Support\Questions\QuestionFormOptions;
+use App\Support\Questions\QuestionPayload;
 use App\Support\Questions\QuestionTypeChanger;
 use App\Support\Questions\QuestionTypeHeadingResolver;
 use App\Support\Questions\QuestionTypeSchemaRegistry;
@@ -231,7 +233,7 @@ class QuestionController extends Controller
 
         return response()->json([
             'chapter' => $this->questionFilterChapter($chapter),
-            'questionTypes' => $types->sortBy('name')->values()->map(fn (QuestionType $type) => $this->serializeQuestionType($type)),
+            'questionTypes' => $types->sortBy('name')->values()->map(fn (QuestionType $type) => QuestionFormOptions::serializeType($type)),
             'topics' => $questions->pluck('topic')->filter()->unique('id')->values(),
             'questions' => $questions->map(function (Question $question) use ($firstOptions): array {
                 $type = QuestionTypeSchemaRegistry::typeForQuestion($question, $question->questionType);
@@ -361,7 +363,7 @@ class QuestionController extends Controller
         $this->ensureChapterMatchesPath($pattern, $schoolClass, $subject, $chapter);
 
         return response()->json([
-            'questionTypes' => $this->questionTypeFormOptionsForScope($chapter),
+            'questionTypes' => QuestionFormOptions::typesForScope($chapter),
             'chapters' => $this->chapterFormOptions(includeInactive: true, onlyChapterId: $chapter->id),
             'sourceOptions' => $this->sourceOptions(),
             'mediumOptions' => $this->mediumOptions(),
@@ -632,7 +634,7 @@ class QuestionController extends Controller
         $saveAndAddNew = $request->boolean('save_and_add_new');
 
         $question = DB::transaction(function () use ($chapter, $questionType, $validated): Question {
-            [$payload, $options] = $this->buildPayload($validated, $questionType, $chapter);
+            [$payload, $options] = QuestionPayload::build($validated, $questionType, $chapter);
             $payload['created_by'] = auth()->id();
 
             $question = Question::query()->create($payload);
@@ -770,7 +772,7 @@ class QuestionController extends Controller
             ]);
 
             $oldValues = $this->auditValues($question);
-            [$payload, $options] = $this->buildPayload($validated, $questionType, $chapter, $question);
+            [$payload, $options] = QuestionPayload::build($validated, $questionType, $chapter, $question);
 
             $question->update($payload);
             $question->options()->delete();
@@ -834,56 +836,6 @@ class QuestionController extends Controller
 
         return back()
             ->with('success', 'Question deleted successfully.');
-    }
-
-    private function buildPayload(
-        array $validated,
-        QuestionType $questionType,
-        Chapter $chapter,
-        ?Question $existingQuestion = null,
-    ): array {
-        $effectiveType = $existingQuestion !== null && filled($existingQuestion->schema_key)
-            ? QuestionTypeSchemaRegistry::typeForQuestion($existingQuestion, $questionType)
-            : QuestionTypeHeadingResolver::one(
-                $questionType,
-                (int) $chapter->pattern_id,
-                (int) $chapter->class_id,
-                (int) $chapter->subject_id,
-            );
-        $questionPayload = QuestionTypeSchemaRegistry::buildQuestionPayload(
-            $effectiveType,
-            $validated['content'] ?? [],
-        );
-
-        $verseOverride = $validated['content']['verse_layout_override'] ?? null;
-        if (in_array($verseOverride, ['on', 'off'], true)) {
-            $questionPayload['content']['verse_layout_override'] = $verseOverride;
-        } elseif ($existingQuestion !== null && ! array_key_exists('verse_layout_override', $validated['content'] ?? [])) {
-            $existingOverride = $existingQuestion->content['verse_layout_override'] ?? null;
-            if (in_array($existingOverride, ['on', 'off'], true)) {
-                $questionPayload['content']['verse_layout_override'] = $existingOverride;
-            }
-        }
-
-        return [[
-            'question_type_id' => $questionType->id,
-            'schema_key' => $effectiveType->schema_key,
-            'medium_id' => $validated['medium_id'] ?? Medium::query()->where('name', 'Both')->value('id'),
-            'chapter_id' => $validated['chapter_id'],
-            'topic_id' => $chapter->effectiveSubjectType() === 'topic-wise'
-                ? ($validated['topic_id'] ?? null)
-                : null,
-            'statement_en' => $questionPayload['statement_en'],
-            'statement_ur' => $questionPayload['statement_ur'],
-            'description_en' => $questionPayload['description_en'],
-            'description_ur' => $questionPayload['description_ur'],
-            'answer_en' => $questionPayload['answer_en'],
-            'answer_ur' => $questionPayload['answer_ur'],
-            'content' => $questionPayload['content'],
-            'source' => $validated['source'] ?? null,
-            'status' => $validated['status'],
-            'is_past_qat_paper' => $validated['is_past_qat_paper'] ?? $existingQuestion?->is_past_qat_paper ?? false,
-        ], $questionPayload['options']];
     }
 
     private function storeImportFromPreview(
@@ -1084,28 +1036,7 @@ class QuestionController extends Controller
                 'verse_layout',
                 'status',
             ])
-            ->map(fn (QuestionType $questionType) => $this->serializeQuestionType($questionType))
-            ->values();
-    }
-
-    private function questionTypeFormOptionsForScope(Chapter $chapter): Collection
-    {
-        $types = QuestionType::query()
-            ->where('status', 1)
-            ->orderBy('name')
-            ->get([
-                'id', 'name', 'heading_en', 'is_objective', 'options_only', 'is_single',
-                'have_answer', 'have_description', 'schema_key', 'objective_type_id',
-                'column_per_row', 'verse_layout', 'status',
-            ]);
-
-        return QuestionTypeHeadingResolver::apply(
-            $types,
-            (int) $chapter->pattern_id,
-            (int) $chapter->class_id,
-            (int) $chapter->subject_id,
-        )
-            ->map(fn (QuestionType $type) => $this->serializeQuestionType($type))
+            ->map(fn (QuestionType $questionType) => QuestionFormOptions::serializeType($questionType))
             ->values();
     }
 
@@ -1351,7 +1282,7 @@ class QuestionController extends Controller
                 $effectiveType,
                 $content,
             ),
-            'question_type' => $this->serializeQuestionType($question->questionType),
+            'question_type' => QuestionFormOptions::serializeType($question->questionType),
             'chapter' => [
                 'id' => $question->chapter->id,
                 'name' => $question->chapter->name,
@@ -1526,40 +1457,5 @@ class QuestionController extends Controller
                 'have_answer' => $questionType->have_answer,
             ],
         );
-    }
-
-    private function serializeQuestionType(QuestionType $questionType): array
-    {
-        $schema = $this->resolvedQuestionSchema($questionType);
-
-        return [
-            'id' => $questionType->id,
-            'name' => $questionType->name,
-            'heading_en' => $questionType->heading_en,
-            'is_objective' => $questionType->is_objective,
-            'options_only' => $questionType->options_only,
-            'is_single' => $questionType->is_single,
-            'have_answer' => $questionType->have_answer,
-            'supports_simple_import' => QuestionTypeSchemaRegistry::supportsSimpleImport($questionType),
-            'verse_layout' => $questionType->usesVerseLayout(),
-            'schema_key' => $schema['key'],
-            'schema' => $schema,
-            'scope_rules' => $questionType->relationLoaded('headingRules')
-                ? $questionType->headingRules
-                    ->filter(fn ($rule) => filled($rule->schema_key))
-                    ->map(fn ($rule) => [
-                        'pattern_id' => (int) $rule->pattern_id,
-                        'class_id' => $rule->class_id === null ? null : (int) $rule->class_id,
-                        'subject_id' => $rule->subject_id === null ? null : (int) $rule->subject_id,
-                        'schema_key' => $rule->schema_key,
-                        'supports_simple_import' => QuestionTypeSchemaRegistry::supportsSimpleImportSchema($rule->schema_key),
-                        'schema' => QuestionTypeSchemaRegistry::resolve(
-                            $rule->schema_key,
-                            (bool) $questionType->is_objective,
-                        ),
-                    ])->values()
-                : collect(),
-            'status' => $questionType->status,
-        ];
     }
 }

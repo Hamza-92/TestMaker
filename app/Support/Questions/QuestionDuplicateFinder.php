@@ -2,7 +2,10 @@
 
 namespace App\Support\Questions;
 
+use App\Models\Chapter;
 use App\Models\Question;
+use App\Models\QuestionType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 
@@ -10,17 +13,7 @@ class QuestionDuplicateFinder
 {
     public function scan(int $patternId, int $classId, int $subjectId): array
     {
-        $questions = Question::query()
-            ->whereHas('chapter', fn ($query) => $query
-                ->where('pattern_id', $patternId)
-                ->where('class_id', $classId)
-                ->where('subject_id', $subjectId))
-            ->select(['id', 'question_type_id', 'schema_key', 'content', 'statement_en', 'statement_ur',
-                'description_en', 'description_ur', 'answer_en', 'answer_ur'])
-            ->with([
-                'questionType:id,name,schema_key,is_objective,objective_type_id,have_description,have_answer,options_only',
-                'options:id,question_id,text_en,text_ur,is_correct,sort_order',
-            ]);
+        $questions = $this->questionsInScope($patternId, $classId, $subjectId);
 
         $scanned = 0;
         $firstMatches = [];
@@ -28,26 +21,10 @@ class QuestionDuplicateFinder
 
         foreach ($questions->lazyById(500) as $question) {
             $scanned++;
-            $type = QuestionTypeSchemaRegistry::typeForQuestion($question, $question->questionType);
-            $content = QuestionTypeSchemaRegistry::contentFromQuestion($question, $type);
-            $schema = QuestionTypeSchemaRegistry::resolve($type->schema_key, $type->is_objective, [
-                'objective_type_id' => $type->objective_type_id,
-                'have_description' => $type->have_description,
-                'have_answer' => $type->have_answer,
-            ]);
-
-            if (empty($question->content) && $schema['key'] === QuestionTypeSchemaRegistry::SUBJECTIVE_GROUPED) {
-                $content['guidance_en'] = $question->description_en;
-                $content['guidance_ur'] = $question->description_ur;
-            }
-
-            $normalized = $this->normalize($content);
-
-            if ($normalized === []) {
+            $key = $this->signature($question);
+            if ($key === null) {
                 continue;
             }
-
-            $key = hash('sha256', serialize([$schema['key'], $normalized]));
 
             if (isset($firstMatches[$key])) {
                 $groups[$key] ??= [$firstMatches[$key]];
@@ -87,6 +64,63 @@ class QuestionDuplicateFinder
             'matchingQuestions' => array_sum(array_map('count', $groups)),
             'groups' => new LengthAwarePaginator($items, $groupCount, $perPage, $page),
         ];
+    }
+
+    public function matchesForSubmission(Chapter $chapter, array $payload): array
+    {
+        $type = QuestionType::find($payload['question_type_id']);
+        if ($type === null) {
+            return [];
+        }
+
+        $candidate = new Question($payload);
+        $candidate->setRelation('questionType', $type);
+        $signature = $this->signature($candidate);
+        if ($signature === null) {
+            return [];
+        }
+
+        return $this->questionsInScope($chapter->pattern_id, $chapter->class_id, $chapter->subject_id)
+            ->lazyById(500)->filter(fn (Question $question) => $this->signature($question) === $signature)
+            ->take(5)->map(fn (Question $question) => [
+                'id' => $question->id,
+                'href' => route('superadmin.questions.show', $question, false),
+            ])->values()->all();
+    }
+
+    private function questionsInScope(int $patternId, int $classId, int $subjectId): Builder
+    {
+        return Question::query()
+            ->whereHas('chapter', fn ($query) => $query
+                ->where('pattern_id', $patternId)
+                ->where('class_id', $classId)
+                ->where('subject_id', $subjectId))
+            ->select(['id', 'question_type_id', 'schema_key', 'content', 'statement_en', 'statement_ur',
+                'description_en', 'description_ur', 'answer_en', 'answer_ur'])
+            ->with([
+                'questionType:id,name,schema_key,is_objective,objective_type_id,have_description,have_answer,options_only',
+                'options:id,question_id,text_en,text_ur,is_correct,sort_order',
+            ]);
+    }
+
+    private function signature(Question $question): ?string
+    {
+        $type = QuestionTypeSchemaRegistry::typeForQuestion($question, $question->questionType);
+        $content = QuestionTypeSchemaRegistry::contentFromQuestion($question, $type);
+        $schema = QuestionTypeSchemaRegistry::resolve($type->schema_key, $type->is_objective, [
+            'objective_type_id' => $type->objective_type_id,
+            'have_description' => $type->have_description,
+            'have_answer' => $type->have_answer,
+        ]);
+
+        if (empty($question->content) && $schema['key'] === QuestionTypeSchemaRegistry::SUBJECTIVE_GROUPED) {
+            $content['guidance_en'] = $question->description_en;
+            $content['guidance_ur'] = $question->description_ur;
+        }
+
+        $normalized = $this->normalize($content);
+
+        return $normalized === [] ? null : hash('sha256', serialize([$schema['key'], $normalized]));
     }
 
     private function normalize(array $content): array

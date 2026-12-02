@@ -21,6 +21,8 @@ use App\Http\Controllers\PublicQatController;
 use App\Http\Controllers\PublicSiteMediaController;
 use App\Http\Controllers\PublicSitePageController;
 use App\Http\Controllers\QuestionImageController;
+use App\Http\Controllers\QuestionSubmissionController;
+use App\Http\Controllers\QuestionSubmissionImageController;
 use App\Http\Controllers\SiteSwitchController;
 use App\Http\Controllers\Superadmin\AnnouncementController;
 use App\Http\Controllers\Superadmin\AnnualReportController;
@@ -98,6 +100,8 @@ Route::get('/site-media/{media}', [PublicSiteMediaController::class, 'show'])->n
 
 Route::get('question-images/{image}', [QuestionImageController::class, 'show'])
     ->whereUuid('image')->name('question-images.show');
+Route::get('question-submission-images/{image}', [QuestionSubmissionImageController::class, 'show'])
+    ->middleware(['auth', 'verified'])->whereUuid('image')->name('question-submission-images.show');
 
 Route::get('site-switch/from-old', [SiteSwitchController::class, 'fromOld'])
     ->name('site-switch.new.complete');
@@ -118,6 +122,14 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::middleware(['app.user', 'school.owner', RedirectQatOnlyCustomers::class])->group(function () {
+        Route::get('my-questions', [QuestionSubmissionController::class, 'index'])->name('customer.my-questions.index');
+        Route::get('my-questions/add', [QuestionSubmissionController::class, 'create'])->name('customer.my-questions.create');
+        Route::post('my-questions', [QuestionSubmissionController::class, 'store'])->name('customer.my-questions.store');
+        Route::post('my-questions/images', [QuestionSubmissionImageController::class, 'store'])->middleware('throttle:30,1')->name('customer.my-questions.images');
+        Route::get('my-questions/{submission}', [QuestionSubmissionController::class, 'show'])->name('customer.my-questions.show');
+        Route::put('my-questions/{submission}', [QuestionSubmissionController::class, 'update'])->name('customer.my-questions.update');
+        Route::delete('my-questions/{submission}', [QuestionSubmissionController::class, 'destroy'])->name('customer.my-questions.destroy');
+
         Route::get('customer/settings', [PaperDefaultsController::class, 'edit'])->name('customer.settings');
         Route::put('customer/settings', [PaperDefaultsController::class, 'update'])->name('customer.settings.update');
         Route::delete('customer/settings', [PaperDefaultsController::class, 'destroy'])->name('customer.settings.reset');
@@ -530,6 +542,13 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
 
         // â”€â”€â”€ Questions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         Route::get('superadmin/questions', [QuestionBrowseController::class, 'index'])->name('superadmin.questions')->middleware('permission:questions.view');
+        Route::middleware('permission:questions.view')->prefix('superadmin/review-questions')->name('superadmin.review-questions.')->group(function () {
+            Route::get('/', [QuestionSubmissionController::class, 'index'])->name('index');
+            Route::get('{submission}', [QuestionSubmissionController::class, 'show'])->name('show');
+            Route::post('{submission}/approve', [QuestionSubmissionController::class, 'approve'])->middleware('permission:questions.edit,questions.create')->name('approve');
+            Route::post('{submission}/reject', [QuestionSubmissionController::class, 'reject'])->middleware('permission:questions.edit')->name('reject');
+            Route::post('{submission}/images', [QuestionSubmissionImageController::class, 'store'])->middleware(['permission:questions.edit,questions.create', 'throttle:30,1'])->name('images');
+        });
         Route::get('superadmin/questions/duplicates', [QuestionBrowseController::class, 'duplicates'])->name('superadmin.questions.duplicates')->middleware('permission:questions.view');
         Route::get('superadmin/questions/patterns/{pattern}', [QuestionBrowseController::class, 'classes'])->name('superadmin.questions.browse.classes')->middleware('permission:questions.view');
         Route::get('superadmin/questions/patterns/{pattern}/classes/{schoolClass}', [QuestionBrowseController::class, 'subjects'])->name('superadmin.questions.browse.subjects')->middleware('permission:questions.view');

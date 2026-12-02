@@ -3,6 +3,7 @@ import {
     BookOpenIcon,
     CircleDotIcon,
     Clock3Icon,
+    ClipboardCheckIcon,
     CopyCheckIcon,
     MegaphoneIcon,
     Globe2Icon,
@@ -210,6 +211,11 @@ export function AppSidebar() {
                       title: 'Duplicate Questions',
                       href: '/superadmin/questions/duplicates',
                       icon: CopyCheckIcon,
+                  },
+                  {
+                      title: 'Review Questions',
+                      href: '/superadmin/review-questions',
+                      icon: ClipboardCheckIcon,
                   },
               ]
             : []),

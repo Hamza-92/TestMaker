@@ -37,6 +37,10 @@ class QuestionUpsertRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
             $questionType = QuestionType::query()->find($this->input('question_type_id'));
             $chapter = Chapter::query()->with([
                 'subject:id,subject_type',

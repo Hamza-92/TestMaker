@@ -97,6 +97,7 @@ const NAV_GROUPS: NavGroup[] = [
         title: 'Management',
         ownerOnly: true,
         items: [
+            { label: 'My Questions', href: '/my-questions', icon: PenLineIcon },
             { label: 'Teachers', href: '/teachers', icon: UsersIcon },
 
             {
