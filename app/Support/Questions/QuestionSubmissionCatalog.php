@@ -14,15 +14,22 @@ class QuestionSubmissionCatalog
 {
     public function scopes(?array $access): array
     {
-        return DB::table('chapters')
-            ->join('patterns', 'patterns.id', '=', 'chapters.pattern_id')
-            ->join('classes', 'classes.id', '=', 'chapters.class_id')
-            ->join('subjects', 'subjects.id', '=', 'chapters.subject_id')
+        $chapterScopes = DB::table('chapters')
+            ->select(['pattern_id', 'class_id', 'subject_id'])
+            ->when($access !== null, fn ($query) => $query->where('status', 1))
+            ->distinct();
+
+        return DB::query()->fromSub($chapterScopes, 'chapter_scopes')
+            ->join('patterns', 'patterns.id', '=', 'chapter_scopes.pattern_id')
+            ->join('classes', 'classes.id', '=', 'chapter_scopes.class_id')
+            ->join('subjects', 'subjects.id', '=', 'chapter_scopes.subject_id')
             ->when($access !== null, fn ($query) => $query->where('patterns.status', 1)
-                ->where('classes.status', 1)->where('subjects.status', 1)->where('chapters.status', 1))
-            ->select(['chapters.pattern_id', 'chapters.class_id', 'chapters.subject_id', 'patterns.name as pattern',
+                ->where('classes.status', 1)->where('subjects.status', 1))
+            ->select(['chapter_scopes.pattern_id', 'chapter_scopes.class_id', 'chapter_scopes.subject_id', 'patterns.name as pattern',
                 'classes.name as class_name', 'subjects.name_eng as subject', 'subjects.name_ur as subject_ur'])
-            ->distinct()->orderBy('pattern')->orderBy('class_name')->orderBy('subject')
+            ->orderBy('patterns.sort_order')->orderBy('patterns.id')
+            ->orderBy('classes.sort_order')->orderBy('classes.id')
+            ->orderBy('subjects.name_eng')->orderBy('subjects.id')
             ->get()->filter(fn ($row) => $access === null
                 || AppUserAccess::allowsSubject($access, (int) $row->pattern_id, (int) $row->class_id, (int) $row->subject_id))
             ->values()->all();
@@ -85,6 +92,7 @@ class QuestionSubmissionCatalog
                 ->when($access !== null && AppUserAccess::topicIds($access, $pattern, $class, $subject) !== null,
                     fn ($query) => $query->whereIn('id', AppUserAccess::topicIds($access, $pattern, $class, $subject)))
                 ->orderBy('sort_id')->orderBy('id')])
+            ->orderBy('group_name')->orderBy('group_heading')
             ->orderBy('chapter_number')->orderBy('sort_id')->orderBy('id')->get();
 
         return $chapters;

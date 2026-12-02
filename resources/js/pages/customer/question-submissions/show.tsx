@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { ClipboardListIcon } from 'lucide-react';
+import { ArrowLeftIcon, ClipboardListIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Card, EmptyState, PageHeader } from '@/components/tm';
 import { QuestionContent } from '@/pages/customer/papers/paper-layouts/questions/question-content';
@@ -20,6 +20,9 @@ import { SubmissionStatusBadge } from './index';
 import type { SubmissionRow } from './index';
 
 interface Submission extends SubmissionRow {
+    pattern: string | null;
+    class_name: string | null;
+    subject: string | null;
     revision: number;
     chapter_id: number | null;
     topic_id: number | null;
@@ -40,6 +43,39 @@ interface FormOptions {
     questionTypes: QuestionTypeOption[];
     sourceOptions: SourceOption[];
     mediumOptions: MediumOption[];
+}
+
+function SubmissionDetails({ submission }: { submission: Submission }) {
+    const fields = [
+        ['Pattern', submission.pattern],
+        ['Class', submission.class_name],
+        ['Subject', submission.subject],
+        ['Question Type', submission.type],
+        ['Chapter', submission.chapter],
+        ['Topic', submission.topic],
+        ['Customer', submission.customer],
+        ['Status', <SubmissionStatusBadge status={submission.status} />],
+    ] as const;
+
+    return (
+        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+            {fields
+                .filter(([, value]) => value)
+                .map(([label, value]) => (
+                    <div key={label} className="min-w-0 space-y-1">
+                        <dt className="text-xs font-medium text-muted-foreground">
+                            {label}
+                        </dt>
+                        <dd
+                            dir="auto"
+                            className="break-words text-sm font-semibold"
+                        >
+                            {value}
+                        </dd>
+                    </div>
+                ))}
+        </dl>
+    );
 }
 
 function Text({ english, urdu }: { english?: string; urdu?: string }) {
@@ -258,38 +294,31 @@ export default function ShowSubmission({
     return (
         <div className="space-y-5 p-4 md:p-6">
             <Head title={title} />
-            <PageHeader
-                title={title}
-                actions={
-                    <Button asChild>
-                        <Link href={base}>
-                            {review ? 'Review Queue' : 'My Questions'}
-                        </Link>
-                    </Button>
-                }
-            />
+            <div className="flex items-center gap-3">
+                <Button asChild size="icon">
+                    <Link
+                        href={base}
+                        aria-label={
+                            review
+                                ? 'Back to Review Questions'
+                                : 'Back to My Questions'
+                        }
+                        title="Back"
+                    >
+                        <ArrowLeftIcon aria-hidden="true" />
+                    </Link>
+                </Button>
+                <PageHeader title={title} />
+            </div>
             {submission && (
-                <Card className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <SubmissionStatusBadge status={submission.status} />
-                        <span className="text-sm text-muted-foreground">
-                            {[
-                                submission.type,
-                                submission.customer,
-                                ...submission.scope,
-                                submission.chapter,
-                                submission.topic,
-                            ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                        </span>
-                    </div>
+                <Card className="flex flex-col gap-4">
+                    <SubmissionDetails submission={submission} />
                     {submission.reason && (
                         <p className="whitespace-pre-wrap text-sm">
                             Reason: {submission.reason}
                         </p>
                     )}
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2 empty:hidden">
                         {!editing && !!formOptions?.chapters.length && (
                             <Button
                                 variant="primary"

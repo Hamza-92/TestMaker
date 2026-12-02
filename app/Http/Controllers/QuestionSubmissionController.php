@@ -122,6 +122,9 @@ class QuestionSubmissionController extends Controller
         return Inertia::render($review ? 'superadmin/question-submissions/show' : 'customer/question-submissions/show', [
             'review' => $review,
             'submission' => $this->row($submission, $review) + [
+                'pattern' => $chapter?->pattern?->name,
+                'class_name' => $chapter?->schoolClass?->name,
+                'subject' => $chapter?->subject?->name_eng,
                 'revision' => $submission->revision,
                 'chapter_id' => $submission->chapter_id,
                 'topic_id' => $submission->topic_id,

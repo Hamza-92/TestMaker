@@ -97,6 +97,12 @@ it('publishes the edited version once and locks the approved customer submission
 
     $this->actingAs($this->customer)->get(route('customer.my-questions.show', $submission))
         ->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('submission.pattern', 'Sample pattern')
+        ->where('submission.class_name', 'Sample class')
+        ->where('submission.subject', 'Biology')
+        ->where('submission.type', 'MCQs')
+        ->where('submission.chapter', 'Cells')
+        ->where('submission.topic', 'Mitosis')
         ->where('submission.status', 'approved')->where('submission.canWithdraw', false)->where('formOptions', null));
     $this->putJson(route('customer.my-questions.update', $submission), $this->payload + ['revision' => 2])->assertForbidden();
     $this->deleteJson(route('customer.my-questions.destroy', $submission), ['revision' => 2])->assertForbidden();
@@ -206,6 +212,37 @@ it('keeps submission images private and copies referenced images into the bank o
     $this->post(route('superadmin.review-questions.approve', $submission), $payload + ['revision' => 1])->assertSessionHasNoErrors();
     $this->get($publicPath)->assertOk();
     expect(Question::findOrFail($submission->refresh()->published_question_id)->statement_en)->toContain($publicPath);
+});
+
+it('returns My Questions dropdown options in their catalog order', function () {
+    $this->chapter->pattern->update(['name' => 'Alphabetically first pattern', 'sort_order' => 20]);
+    $firstPattern = Pattern::create(['name' => 'Zulu pattern', 'sort_order' => 1, 'status' => 1]);
+    $this->chapter->schoolClass->update(['name' => '10th', 'sort_order' => 2]);
+    $firstClass = SchoolClass::create(['name' => '9th', 'sort_order' => 1, 'status' => 1]);
+    $firstSubject = Subject::create(['name_eng' => 'Algebra', 'subject_type' => 'chapter-wise', 'status' => 1]);
+
+    Chapter::create(array_replace($this->scope, ['pattern_id' => $firstPattern->id]) + ['name' => 'Other pattern chapter', 'status' => 1]);
+    Chapter::create(array_replace($this->scope, ['class_id' => $firstClass->id]) + ['name' => 'Biology chapter', 'status' => 1]);
+    Chapter::create(array_replace($this->scope, ['class_id' => $firstClass->id, 'subject_id' => $firstSubject->id]) + [
+        'name' => 'Algebra chapter', 'status' => 1,
+    ]);
+    $this->chapter->update(['group_name' => 'Unit B']);
+    $firstChapter = Chapter::create($this->scope + ['name' => 'Chapter 10', 'chapter_number' => 10, 'group_name' => 'Unit A', 'status' => 1]);
+    $laterTopic = Topic::create(['chapter_id' => $firstChapter->id, 'name' => 'First alphabetically', 'sort_id' => 5, 'status' => 1]);
+    $firstTopic = Topic::create(['chapter_id' => $firstChapter->id, 'name' => 'Zulu topic', 'sort_id' => 1, 'status' => 1]);
+
+    $this->actingAs($this->customer)->get(route('customer.my-questions.index', $this->scope + ['chapter_id' => $firstChapter->id]))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('scopes', 4)
+        ->where('scopes.0.pattern_id', $firstPattern->id)
+        ->where('scopes.1.class_id', $firstClass->id)
+        ->where('scopes.1.subject_id', $firstSubject->id)
+        ->where('scopes.2.subject_id', $this->scope['subject_id'])
+        ->where('scopes.3.class_id', $this->scope['class_id'])
+        ->where('chapters.0.id', $firstChapter->id)
+        ->where('chapters.1.id', $this->chapter->id)
+        ->where('topics.0.id', $firstTopic->id)
+        ->where('topics.1.id', $laterTopic->id));
 });
 
 it('offers only bank question types used in the selected customer scope', function () {
