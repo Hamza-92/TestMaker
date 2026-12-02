@@ -586,6 +586,7 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
         Route::post('superadmin/questions', [QuestionController::class, 'store'])->name('superadmin.questions.store')->middleware('permission:questions.create');
         Route::get('superadmin/questions/{question}/edit', [QuestionController::class, 'edit'])->name('superadmin.questions.edit')->middleware('permission:questions.edit');
         Route::put('superadmin/questions/{question}', [QuestionController::class, 'update'])->name('superadmin.questions.update')->middleware('permission:questions.edit');
+        Route::patch('superadmin/questions/{question}/status', [QuestionController::class, 'updateStatus'])->name('superadmin.questions.status')->middleware('permission:questions.edit');
         Route::delete('superadmin/questions/{question}', [QuestionController::class, 'destroy'])->name('superadmin.questions.destroy')->middleware('permission:questions.delete');
         Route::get('superadmin/questions/{question}', [QuestionController::class, 'show'])->name('superadmin.questions.show')->middleware('permission:questions.view');
 

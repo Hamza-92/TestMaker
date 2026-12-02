@@ -4,6 +4,7 @@ use App\Enums\UserType;
 use App\Models\Chapter;
 use App\Models\ClassSubject;
 use App\Models\Pattern;
+use App\Models\Permission;
 use App\Models\Question;
 use App\Models\QuestionOption;
 use App\Models\QuestionType;
@@ -11,6 +12,7 @@ use App\Models\QuestionTypeHeading;
 use App\Models\SchoolClass;
 use App\Models\Subject;
 use App\Models\Topic;
+use App\Models\TrialSetting;
 use App\Models\User;
 use App\Support\Questions\QuestionTypeSchemaRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -523,6 +525,44 @@ it('keeps image markup in duplicate previews when questions have no statement', 
         ->has('results.groups.data.0.questions', 2)
         ->where('results.groups.data.0.questions.0.summary_text', $image)
         ->where('results.groups.data.0.questions.1.summary_text', $image));
+});
+
+it('changes the status of one duplicate and excludes inactive questions from paper generation', function () {
+    $this->withoutVite();
+    $context = questionLoadingContext();
+    $first = loadingQuestion($context);
+    $second = loadingQuestion($context);
+    $option = $second->options()->create(['text_en' => 'Choice', 'is_correct' => true, 'sort_order' => 1]);
+    $first->options()->create(['text_en' => 'Choice', 'is_correct' => true, 'sort_order' => 1]);
+    $url = route('superadmin.questions.duplicates', [
+        'pattern_id' => $context['pattern']->id, 'class_id' => $context['class']->id, 'subject_id' => $context['subject']->id,
+    ]);
+    $statusUrl = route('superadmin.questions.status', $second);
+
+    $this->actingAs($context['admin'])->from($url)->patch($statusUrl, ['status' => false])
+        ->assertRedirect($url)->assertSessionHasNoErrors();
+    $this->patch($statusUrl, ['status' => false])->assertRedirect($url);
+    expect($second->refresh()->status)->toBe(0)
+        ->and($second->options()->sole()->id)->toBe($option->id)
+        ->and($second->auditLogs()->sole()->new_values)->toBe(['status' => 0]);
+    $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('results.groups.data.0.questions.0.active', true)
+        ->where('results.groups.data.0.questions.1.active', false));
+
+    $customer = User::factory()->create(['user_type' => UserType::Customer, 'account_type' => 'trial']);
+    TrialSetting::current()->update(['access_scope' => null]);
+    $this->actingAs($customer)->getJson(route('customer.papers.generate.questions', [
+        'chapter_ids' => [$context['chapter']->id], 'sources' => [Question::SOURCE_EXERCISE], 'question_type_id' => $context['type']->id,
+    ]))->assertOk()->assertJsonCount(1, 'questions')->assertJsonPath('questions.0.id', $first->id);
+
+    $viewer = User::factory()->create(['user_type' => UserType::SuperAdmin, 'created_by' => $context['admin']->id]);
+    Permission::firstOrCreate(['name' => 'questions.view'], ['display_name' => 'View Questions', 'group' => 'Questions']);
+    $viewer->syncPermissions(['questions.view']);
+    $this->actingAs($viewer)->get($url)->assertOk();
+    $this->patchJson($statusUrl, ['status' => true])->assertForbidden();
+    expect($second->refresh()->status)->toBe(0);
+    $this->actingAs($context['admin'])->from($url)->patch($statusUrl, ['status' => true])->assertRedirect($url);
+    expect($second->refresh()->status)->toBe(1);
 });
 
 it('resolves duplicate scan filters within their parents and requires question view access', function () {

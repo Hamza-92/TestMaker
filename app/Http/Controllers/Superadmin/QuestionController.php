@@ -816,6 +816,30 @@ class QuestionController extends Controller
         return redirect($listUrl)->with('success', 'Question updated successfully.');
     }
 
+    public function updateStatus(Request $request, Question $question): RedirectResponse
+    {
+        $status = (int) $request->validate(['status' => ['required', 'boolean']])['status'];
+
+        DB::transaction(function () use ($question, $status): void {
+            $locked = Question::query()->lockForUpdate()->findOrFail($question->id);
+            $previous = $locked->status;
+            if ($previous === $status) {
+                return;
+            }
+
+            $locked->update(['status' => $status]);
+            AuditLog::record(
+                model: $locked,
+                event: AuditEvent::Updated,
+                oldValues: ['status' => $previous],
+                newValues: ['status' => $status],
+                notes: $status ? 'Question activated.' : 'Question deactivated.',
+            );
+        }, 3);
+
+        return back();
+    }
+
     public function destroy(Question $question): RedirectResponse
     {
         $question->load([

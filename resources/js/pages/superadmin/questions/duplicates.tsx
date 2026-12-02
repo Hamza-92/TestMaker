@@ -5,6 +5,7 @@ import {
     LoaderCircleIcon,
 } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import {
     Badge,
     Button,
@@ -16,6 +17,7 @@ import {
 import type { PageMeta } from '@/components/tm';
 import { FloatingCombobox } from '@/components/ui/floating-combobox';
 import type { ComboboxOptionItem } from '@/components/ui/floating-combobox';
+import { usePermission } from '@/hooks/use-permission';
 import { QuestionPreview } from './question-preview';
 import type { QuestionPreviewRow } from './question-preview';
 
@@ -66,8 +68,13 @@ export default function DuplicateQuestions({
     scope: Scope;
     results: DuplicateResults | null;
 }) {
+    const { can } = usePermission();
+    const canEdit = can('questions.edit');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(false);
+    const [savingQuestionId, setSavingQuestionId] = useState<number | null>(
+        null,
+    );
     const patternOptions = patterns.map(({ id, name }) => ({
         id,
         label: name,
@@ -79,6 +86,10 @@ export default function DuplicateQuestions({
     }));
 
     function load(next: Partial<Scope>, page?: number) {
+        if (savingQuestionId !== null) {
+            return;
+        }
+
         setError(false);
         const filters = {
             pattern_id: next.pattern_id ?? undefined,
@@ -105,6 +116,41 @@ export default function DuplicateQuestions({
         });
     }
 
+    function changeStatus(question: DuplicateGroup['questions'][number]) {
+        const status = !question.active;
+        const showError = () => {
+            toast.error('Could not change the question status.');
+        };
+        router.patch(
+            question.href + '/status',
+            { status },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onStart: () => setSavingQuestionId(question.id),
+                onSuccess: () => {
+                    toast.success(
+                        status
+                            ? 'Question activated.'
+                            : 'Question deactivated.',
+                    );
+                },
+                onError: showError,
+                onHttpException: () => {
+                    showError();
+
+                    return false;
+                },
+                onNetworkError: () => {
+                    showError();
+
+                    return false;
+                },
+                onFinish: () => setSavingQuestionId(null),
+            },
+        );
+    }
+
     return (
         <>
             <Head title="Duplicate Questions" />
@@ -124,7 +170,7 @@ export default function DuplicateQuestions({
                         label="Pattern"
                         options={patternOptions}
                         value={selectedOption(patternOptions, scope.pattern_id)}
-                        disabled={loading}
+                        disabled={loading || savingQuestionId !== null}
                         onChange={(option) =>
                             load({
                                 pattern_id: option ? Number(option.id) : null,
@@ -135,7 +181,11 @@ export default function DuplicateQuestions({
                         label="Class"
                         options={classOptions}
                         value={selectedOption(classOptions, scope.class_id)}
-                        disabled={loading || !scope.pattern_id}
+                        disabled={
+                            loading ||
+                            savingQuestionId !== null ||
+                            !scope.pattern_id
+                        }
                         onChange={(option) =>
                             load({
                                 pattern_id: scope.pattern_id,
@@ -147,7 +197,11 @@ export default function DuplicateQuestions({
                         label="Subject"
                         options={subjectOptions}
                         value={selectedOption(subjectOptions, scope.subject_id)}
-                        disabled={loading || !scope.class_id}
+                        disabled={
+                            loading ||
+                            savingQuestionId !== null ||
+                            !scope.class_id
+                        }
                         onChange={(option) =>
                             load({
                                 ...scope,
@@ -278,17 +332,42 @@ export default function DuplicateQuestions({
                                                                         '—'}
                                                                 </td>
                                                                 <td className="px-5 py-3">
-                                                                    <Badge
-                                                                        tone={
-                                                                            question.active
-                                                                                ? 'saved'
-                                                                                : 'neutral'
-                                                                        }
-                                                                    >
-                                                                        {question.active
-                                                                            ? 'Active'
-                                                                            : 'Inactive'}
-                                                                    </Badge>
+                                                                    <div className="flex items-center gap-2">
+                                                                        <Badge
+                                                                            tone={
+                                                                                question.active
+                                                                                    ? 'saved'
+                                                                                    : 'neutral'
+                                                                            }
+                                                                        >
+                                                                            {question.active
+                                                                                ? 'Active'
+                                                                                : 'Inactive'}
+                                                                        </Badge>
+                                                                        {canEdit && (
+                                                                            <Button
+                                                                                type="button"
+                                                                                size="sm"
+                                                                                disabled={
+                                                                                    savingQuestionId !==
+                                                                                    null
+                                                                                }
+                                                                                aria-label={`${question.active ? 'Deactivate' : 'Activate'} question #${question.id}`}
+                                                                                onClick={() =>
+                                                                                    changeStatus(
+                                                                                        question,
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                {savingQuestionId ===
+                                                                                question.id
+                                                                                    ? 'Saving…'
+                                                                                    : question.active
+                                                                                      ? 'Deactivate'
+                                                                                      : 'Activate'}
+                                                                            </Button>
+                                                                        )}
+                                                                    </div>
                                                                 </td>
                                                             </tr>
                                                         ),
