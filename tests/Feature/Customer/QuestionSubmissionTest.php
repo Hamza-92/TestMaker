@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AccountType;
 use App\Enums\UserType;
 use App\Models\Chapter;
 use App\Models\ClassSubject;
@@ -9,8 +10,8 @@ use App\Models\QuestionSubmission;
 use App\Models\QuestionType;
 use App\Models\SchoolClass;
 use App\Models\Subject;
+use App\Models\Subscription;
 use App\Models\Topic;
-use App\Models\TrialSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -18,9 +19,22 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
+function questionSubmissionSubscription(User $customer, array $attributes = []): Subscription
+{
+    return $customer->subscriptions()->create($attributes + [
+        'name' => 'Question submission plan',
+        'started_at' => now()->subDay(),
+        'expired_at' => now()->addDays(29),
+        'duration' => 30,
+        'amount' => 1000,
+        'status' => 'active',
+    ]);
+}
+
 beforeEach(function () {
-    TrialSetting::current()->update(['access_scope' => null, 'chapter_access' => null, 'topic_access' => null]);
-    $this->customer = User::factory()->create(['user_type' => UserType::Customer->value, 'account_type' => 'trial']);
+    $this->withoutVite();
+    $this->customer = User::factory()->create(['user_type' => UserType::Customer->value, 'account_type' => AccountType::Paid]);
+    questionSubmissionSubscription($this->customer);
     $this->admin = User::factory()->create(['user_type' => UserType::SuperAdmin->value]);
     $pattern = Pattern::create(['name' => 'Sample pattern', 'status' => 1]);
     $class = SchoolClass::create(['name' => 'Sample class', 'status' => 1]);
@@ -88,10 +102,11 @@ it('publishes the edited version once and locks the approved customer submission
     $this->deleteJson(route('customer.my-questions.destroy', $submission), ['revision' => 2])->assertForbidden();
 });
 
-it('isolates customer lists and rejects access outside the granted chapter and topic scope', function () {
+it('isolates customer lists and rejects submissions outside the active subscription scope', function () {
     $this->actingAs($this->customer)->post(route('customer.my-questions.store'), $this->payload)->assertSessionHasNoErrors();
     $submission = QuestionSubmission::sole();
-    $other = User::factory()->create(['user_type' => UserType::Customer->value, 'account_type' => 'trial']);
+    $other = User::factory()->create(['user_type' => UserType::Customer->value, 'account_type' => AccountType::Paid]);
+    $otherSubscription = questionSubmissionSubscription($other);
     $this->actingAs($other)->get(route('customer.my-questions.index'))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->has('items.data', 0));
     $this->get(route('customer.my-questions.show', $submission))->assertNotFound();
@@ -100,13 +115,37 @@ it('isolates customer lists and rejects access outside the granted chapter and t
     $this->postJson(route('superadmin.review-questions.approve', $submission), $this->payload + ['revision' => 1])->assertRedirect(route('dashboard'));
     $this->assertDatabaseCount('questions', 1);
 
-    $otherTopic = Topic::create(['chapter_id' => $this->chapter->id, 'name' => 'Other topic', 'status' => 1]);
-    $key = implode(':', $this->scope);
-    TrialSetting::current()->update(['topic_access' => [$key => [$otherTopic->id]]]);
+    $otherSubject = Subject::create(['name_eng' => 'Chemistry', 'subject_type' => 'chapter-wise', 'status' => 1]);
+    ClassSubject::create(array_replace($this->scope, ['subject_id' => $otherSubject->id]));
+    $otherSubscription->update(['subject_access' => [$otherSubject->id]]);
+    $this->get(route('customer.my-questions.create', $this->scope))->assertForbidden();
     $this->postJson(route('customer.my-questions.store'), $this->payload)->assertForbidden();
 
     $restricted = User::factory()->create(['user_type' => UserType::SuperAdmin->value, 'created_by' => $this->admin->id]);
     $this->actingAs($restricted)->get(route('superadmin.review-questions.index'))->assertForbidden();
+});
+
+it('requires a paid account and a current subscription to open or post to My Questions', function () {
+    $this->actingAs($this->customer)->get(route('customer.my-questions.index'))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('auth.school_context.can_submit_questions', true));
+
+    $trial = User::factory()->create(['user_type' => UserType::Customer->value, 'account_type' => AccountType::Trial]);
+    questionSubmissionSubscription($trial);
+    $this->actingAs($trial)->get(route('dashboard'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('auth.school_context.can_submit_questions', false));
+    $this->get(route('customer.my-questions.index'))->assertForbidden();
+    $this->postJson(route('customer.my-questions.store'), $this->payload)->assertForbidden();
+    $this->postJson(route('customer.my-questions.images'))->assertForbidden();
+
+    $paid = User::factory()->create(['user_type' => UserType::Customer->value, 'account_type' => AccountType::Paid]);
+    $this->actingAs($paid)->postJson(route('customer.my-questions.store'), $this->payload)->assertForbidden();
+    $subscription = questionSubmissionSubscription($paid, ['expired_at' => now()->subMinute()]);
+    $this->get(route('customer.my-questions.index'))->assertForbidden();
+    $this->postJson(route('customer.my-questions.store'), $this->payload)->assertForbidden();
+
+    $subscription->update(['started_at' => now()->addDay(), 'expired_at' => now()->addDays(31)]);
+    $this->postJson(route('customer.my-questions.store'), $this->payload)->assertForbidden();
+    $this->assertDatabaseCount('question_submissions', 0);
 });
 
 it('requires a fresh revision and lets a customer revise and resubmit after rejection', function () {
@@ -159,7 +198,8 @@ it('keeps submission images private and copies referenced images into the bank o
     $publicPath = route('question-images.show', basename($location), false);
     $this->get($publicPath)->assertNotFound();
 
-    $other = User::factory()->create(['user_type' => UserType::Customer->value, 'account_type' => 'trial']);
+    $other = User::factory()->create(['user_type' => UserType::Customer->value, 'account_type' => AccountType::Paid]);
+    questionSubmissionSubscription($other);
     $this->actingAs($other)->get($location)->assertNotFound();
     $this->postJson(route('customer.my-questions.store'), $payload)->assertJsonValidationErrors('content');
     $this->actingAs($this->admin)->get($location)->assertOk();

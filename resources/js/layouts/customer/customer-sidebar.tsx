@@ -44,6 +44,7 @@ interface SchoolContext {
     max_teachers: number | null;
     teachers_used: number;
     has_subscription: boolean;
+    can_submit_questions?: boolean;
 }
 
 interface AuthPageProps {
@@ -242,6 +243,10 @@ function SidebarContent({
         }
 
         const items = group.items.filter((item) => {
+            if (item.href === '/my-questions') {
+                return schoolContext?.can_submit_questions === true;
+            }
+
             if (
                 item.href === '/online-tests' &&
                 !schoolContext?.allow_online_mcq_tests

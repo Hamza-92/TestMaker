@@ -85,6 +85,17 @@ class User extends Authenticatable
         return $this->status === UserStatus::Active;
     }
 
+    public function canSubmitQuestions(): bool
+    {
+        if (! $this->isSchoolOwner() || ! $this->isActive() || $this->account_type !== AccountType::Paid) {
+            return false;
+        }
+
+        $subscription = $this->activeSchoolSubscription();
+
+        return $subscription !== null && $subscription->isActive() && ! $subscription->started_at?->isFuture();
+    }
+
     public function hasTeacherPermission(string $permission): bool
     {
         if (! $this->isTeacher()) {

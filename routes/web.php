@@ -70,6 +70,7 @@ use App\Http\Controllers\Superadmin\TrialSettingController;
 use App\Http\Controllers\Superadmin\UserPermissionController;
 use App\Http\Controllers\Superadmin\UserTransferController;
 use App\Http\Middleware\EnforceQatTrial;
+use App\Http\Middleware\EnsureQuestionSubmissionAccess;
 use App\Http\Middleware\RedirectQatOnlyCustomers;
 use App\Support\PricingPageContent;
 use App\Support\SiteNavigation;
@@ -121,7 +122,7 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
     // â”€â”€â”€ Shared smart dashboard (renders based on user type) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-    Route::middleware(['app.user', 'school.owner', RedirectQatOnlyCustomers::class])->group(function () {
+    Route::middleware(['app.user', 'school.owner', RedirectQatOnlyCustomers::class, EnsureQuestionSubmissionAccess::class])->group(function () {
         Route::get('my-questions', [QuestionSubmissionController::class, 'index'])->name('customer.my-questions.index');
         Route::get('my-questions/add', [QuestionSubmissionController::class, 'create'])->name('customer.my-questions.create');
         Route::post('my-questions', [QuestionSubmissionController::class, 'store'])->name('customer.my-questions.store');
@@ -129,7 +130,9 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
         Route::get('my-questions/{submission}', [QuestionSubmissionController::class, 'show'])->name('customer.my-questions.show');
         Route::put('my-questions/{submission}', [QuestionSubmissionController::class, 'update'])->name('customer.my-questions.update');
         Route::delete('my-questions/{submission}', [QuestionSubmissionController::class, 'destroy'])->name('customer.my-questions.destroy');
+    });
 
+    Route::middleware(['app.user', 'school.owner', RedirectQatOnlyCustomers::class])->group(function () {
         Route::get('customer/settings', [PaperDefaultsController::class, 'edit'])->name('customer.settings');
         Route::put('customer/settings', [PaperDefaultsController::class, 'update'])->name('customer.settings.update');
         Route::delete('customer/settings', [PaperDefaultsController::class, 'destroy'])->name('customer.settings.reset');

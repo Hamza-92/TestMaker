@@ -105,6 +105,7 @@ class HandleInertiaRequests extends Middleware
             'max_teachers' => $user->isSchoolOwner() ? $subscription?->max_teachers : null,
             'teachers_used' => $teacherCount,
             'has_subscription' => $subscription !== null,
+            'can_submit_questions' => $user->canSubmitQuestions(),
         ];
     }
 }
