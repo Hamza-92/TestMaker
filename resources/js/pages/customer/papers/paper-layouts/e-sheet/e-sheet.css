@@ -472,28 +472,6 @@
     padding: 1mm 2mm;
     font-size: 8pt;
 }
-.e-sheet-do-not-write {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    transform: rotate(-48deg);
-    transform-origin: center;
-    color: #a3a3a3;
-    text-align: center;
-    white-space: nowrap;
-}
-.e-sheet-do-not-write span:first-child {
-    border-bottom: 0.5mm solid #a3a3a3;
-    font:
-        bold 30pt/1.2 Arial,
-        sans-serif;
-}
-.e-sheet-do-not-write span:last-child {
-    font:
-        bold 30pt/1.3 'Jameel Noori Nastaleeq',
-        serif;
-}
 
 .e-sheet-mcq-heading {
     display: flex;

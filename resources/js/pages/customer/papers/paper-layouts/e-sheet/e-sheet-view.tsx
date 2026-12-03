@@ -501,29 +501,6 @@ function CoverPage({
     );
 }
 
-function BlankBackPage({
-    number,
-    serial,
-    watermark,
-}: {
-    number: number;
-    serial: string;
-    watermark: ESheetWatermarkProps;
-}) {
-    return (
-        <div className="e-sheet-page" data-e-sheet-page={number}>
-            <ESheetWatermark {...watermark} />
-            <PageMarks number={number} serial={serial} />
-            <div className="e-sheet-do-not-write" style={box(23, 103, 145, 50)}>
-                <span>DON'T WRITE ON THIS PAGE</span>
-                <span lang="ur" dir="rtl">
-                    اس صفحہ پر کچھ نہ لکھیں
-                </span>
-            </div>
-        </div>
-    );
-}
-
 function McqResponses() {
     return (
         <div className="e-sheet-mcq-grid">
@@ -601,9 +578,9 @@ function MarksPage({
     watermark: ESheetWatermarkProps;
 }) {
     return (
-        <div className="e-sheet-page" data-e-sheet-page="3">
+        <div className="e-sheet-page" data-e-sheet-page="2">
             <ESheetWatermark {...watermark} />
-            <PageMarks number={3} serial={serial} />
+            <PageMarks number={2} serial={serial} />
             <div style={box(26, 39, 102, 42)}>
                 <EnglishInstructions compact />
             </div>
@@ -850,7 +827,7 @@ export function ESheetView({
             for (const [index, page] of Array.from(pages).entries()) {
                 const canvas = await toCanvas(page, {
                     backgroundColor: '#fff',
-                    pixelRatio: index < 4 ? 2 : 1.5,
+                    pixelRatio: index < 2 ? 2 : 1.5,
                     cacheBust: false,
                 });
 
@@ -949,23 +926,13 @@ export function ESheetView({
                     schoolLogoUrl={schoolLogoUrl}
                     watermark={watermark}
                 />
-                <BlankBackPage
-                    number={2}
-                    serial={serial}
-                    watermark={watermark}
-                />
                 <MarksPage serial={serial} watermark={watermark} />
-                <BlankBackPage
-                    number={4}
-                    serial={serial}
-                    watermark={watermark}
-                />
                 {!isLoadingSpaces &&
                     !spacesError &&
                     answerPages.map((page, index) => (
                         <AnswerPage
                             key={index}
-                            number={index + 5}
+                            number={index + 3}
                             serial={serial}
                             page={page}
                             watermark={watermark}
