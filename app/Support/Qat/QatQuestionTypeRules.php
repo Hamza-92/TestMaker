@@ -8,7 +8,7 @@ use Illuminate\Validation\ValidationException;
 
 final class QatQuestionTypeRules
 {
-    public const DEFAULT_ANSWER_LINE_SPACING = 20;
+    private const ANSWER_LINE_HEIGHT_PX = 20;
 
     public const DEFAULT_ANSWER_LINE_COUNT = 5;
 
@@ -48,7 +48,9 @@ final class QatQuestionTypeRules
         $this->typeOrder = $rules['type_order'] ?? [];
         $answerLines = $rules['answer_lines'] ?? [];
         $this->answerLines = [
-            'line_spacing' => $answerLines['line_spacing'] ?? self::DEFAULT_ANSWER_LINE_SPACING,
+            'default_line_spacing' => isset($answerLines['line_spacing'])
+                ? $answerLines['line_spacing'] / self::ANSWER_LINE_HEIGHT_PX
+                : 1,
             'default_line_count' => self::DEFAULT_ANSWER_LINE_COUNT,
             'types' => $answerLines['types'] ?? [],
         ];

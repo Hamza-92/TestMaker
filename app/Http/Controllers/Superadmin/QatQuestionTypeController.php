@@ -62,12 +62,12 @@ class QatQuestionTypeController extends Controller
     {
         abort_unless(DB::table('qat_subjects')->where('id', $subject)->exists(), 404);
         $data = $request->validate([
-            'line_spacing' => ['required', 'integer', 'between:8,40'],
             'types' => ['present', 'array', 'list'],
-            'types.*' => ['array:id,line_count,show_lines'],
+            'types.*' => ['array:id,line_count,show_lines,line_spacing'],
             'types.*.id' => ['required', 'integer', 'distinct'],
             'types.*.line_count' => ['required', 'integer', 'between:0,30'],
             'types.*.show_lines' => ['required', 'boolean'],
+            'types.*.line_spacing' => ['required', 'numeric', 'between:0.4,2', 'multiple_of:0.05'],
         ]);
         $available = $this->types($subject)->where('is_objective', false)->pluck('id')->all();
         if (array_diff(array_column($data['types'], 'id'), $available) !== []) {
@@ -77,11 +77,9 @@ class QatQuestionTypeController extends Controller
         $types = collect($data['types'])->mapWithKeys(fn ($type) => [(int) $type['id'] => [
             'line_count' => (int) $type['line_count'],
             'show_lines' => (bool) $type['show_lines'],
+            'line_spacing' => (float) $type['line_spacing'],
         ]])->all();
-        $this->saveRules($subject, ['answer_lines' => [
-            'line_spacing' => (int) $data['line_spacing'],
-            'types' => $types,
-        ]]);
+        $this->saveRules($subject, ['answer_lines' => ['types' => $types]]);
 
         return back()->with('success', 'QAT answer lines saved.');
     }

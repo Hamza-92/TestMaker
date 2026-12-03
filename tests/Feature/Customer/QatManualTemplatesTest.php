@@ -581,9 +581,9 @@ test('QAT answer line settings default to five and are captured with the paper a
     $index = route('superadmin.qat-answer-lines.index', $scope);
     $update = route('superadmin.qat-answer-lines.update', $this->subjectId);
     $pair = ['type_id' => $primary, 'partner_id' => $partner];
-    $settings = ['line_spacing' => 26, 'types' => [
-        ['id' => $primary, 'line_count' => 7, 'show_lines' => true],
-        ['id' => $partner, 'line_count' => 3, 'show_lines' => false],
+    $settings = ['types' => [
+        ['id' => $primary, 'line_count' => 7, 'show_lines' => true, 'line_spacing' => 1.3],
+        ['id' => $partner, 'line_count' => 3, 'show_lines' => false, 'line_spacing' => 0.75],
     ]];
     $payload = [...$this->payload, 'selection_method' => 'manual', 'or_pairs' => [$pair],
         'manual_questions' => array_map(fn ($id) => ['id' => $id, 'marks' => 2], [$this->questions[0], $partnerQuestion, $extraQuestion]),
@@ -594,34 +594,41 @@ test('QAT answer line settings default to five and are captured with the paper a
     $this->putJson($update, $settings)->assertForbidden();
     $this->actingAs($this->admin)->get($index)->assertOk()->assertInertia(fn ($page) => $page
         ->component('superadmin/qat-answer-lines')->has('types', 3)
-        ->where('settings', ['line_spacing' => 20, 'default_line_count' => 5, 'types' => []]));
-    $this->putJson($update, [...$settings, 'line_spacing' => 0])->assertUnprocessable()->assertJsonValidationErrors('line_spacing');
-    $this->putJson($update, [...$settings, 'types' => [['id' => 999999, 'line_count' => 5, 'show_lines' => true]]])
+        ->where('settings', ['default_line_spacing' => 1, 'default_line_count' => 5, 'types' => []]));
+    $this->putJson($update, ['types' => [[...$settings['types'][0], 'line_spacing' => 0]]])
+        ->assertUnprocessable()->assertJsonValidationErrors('types.0.line_spacing');
+    $this->putJson($update, ['types' => [[...$settings['types'][0], 'id' => 999999]]])
         ->assertUnprocessable()->assertJsonValidationErrors('types');
-    $this->putJson($update, [...$settings, 'types' => [['id' => $objective, 'line_count' => 5, 'show_lines' => true]]])
+    $this->putJson($update, ['types' => [[...$settings['types'][0], 'id' => $objective]]])
         ->assertUnprocessable()->assertJsonValidationErrors('types');
     $this->put(route('superadmin.qat-question-types.update', $this->subjectId), ['hidden_type_ids' => [], 'or_pairs' => [$pair]])->assertRedirect();
 
     $this->actingAs($this->school);
     $preview = $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated()->json('preview_url');
     $this->get($preview)->assertOk()->assertInertia(fn ($page) => $page
-        ->where('paper.paper_data.answer_lines', ['line_spacing' => 20, 'default_line_count' => 5, 'types' => []]));
+        ->where('paper.paper_data.answer_lines', ['default_line_spacing' => 1, 'default_line_count' => 5, 'types' => []]));
+
+    $subject = DB::table('qat_subjects')->where('id', $this->subjectId);
+    $rules = json_decode($subject->value('question_type_rules'), true);
+    $subject->update(['question_type_rules' => json_encode([...$rules, 'answer_lines' => ['line_spacing' => 24]])]);
+    $this->actingAs($this->admin)->get($index)->assertOk()->assertInertia(fn ($page) => $page
+        ->where('settings.default_line_spacing', 1.2));
 
     $this->actingAs($this->admin)->put($update, $settings)->assertRedirect()->assertSessionHasNoErrors();
     $this->get($index)->assertOk()->assertInertia(fn ($page) => $page
-        ->where('settings.line_spacing', 26)->where("settings.types.$partner.show_lines", false));
+        ->where('settings.default_line_spacing', 1)->where("settings.types.$partner.line_spacing", 0.75));
     $this->actingAs($this->school);
     $preview = $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated()->json('preview_url');
     $assertSettings = fn ($page) => $page
-        ->where('paper.paper_data.answer_lines.line_spacing', 26)
+        ->where('paper.paper_data.answer_lines.default_line_spacing', 1)
         ->where('paper.paper_data.answer_lines.default_line_count', 5)
-        ->where("paper.paper_data.answer_lines.types.$primary", ['line_count' => 7, 'show_lines' => true])
-        ->where("paper.paper_data.answer_lines.types.$partner", ['line_count' => 3, 'show_lines' => false])
+        ->where("paper.paper_data.answer_lines.types.$primary", ['line_count' => 7, 'show_lines' => true, 'line_spacing' => 1.3])
+        ->where("paper.paper_data.answer_lines.types.$partner", ['line_count' => 3, 'show_lines' => false, 'line_spacing' => 0.75])
         ->missing("paper.paper_data.answer_lines.types.$extra")
         ->where('paper.paper_data.sections.0.questions.0.or_question.question_type_id', $partner);
     $this->get($preview)->assertOk()->assertInertia($assertSettings);
     $saved = $this->postJson(route('customer.qat.previews.save', basename($preview)))->assertCreated()->json('paper_id');
-    $this->actingAs($this->admin)->put($update, ['line_spacing' => 30, 'types' => []])->assertRedirect();
+    $this->actingAs($this->admin)->put($update, ['types' => [[...$settings['types'][0], 'line_spacing' => 1.5]]])->assertRedirect();
     $this->actingAs($this->school)->get(route('customer.qat.papers.show', $saved))->assertOk()->assertInertia($assertSettings);
 });
 

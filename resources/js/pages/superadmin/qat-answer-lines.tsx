@@ -19,13 +19,17 @@ function AnswerLineForm({
     settings: QatAnswerLineSettings;
 }) {
     const form = useForm({
-        line_spacing: String(settings.line_spacing),
         types: types.map(({ id }) => ({
             id,
             line_count: String(
                 settings.types[id]?.line_count ?? settings.default_line_count,
             ),
             show_lines: settings.types[id]?.show_lines ?? true,
+            line_spacing: String(
+                settings.types[id]?.line_spacing ??
+                    settings.default_line_spacing ??
+                    1,
+            ),
         })),
     });
 
@@ -38,19 +42,9 @@ function AnswerLineForm({
         >
             <Card padding="none">
                 <div className="flex flex-wrap items-end justify-between gap-4 border-b p-4">
-                    <label className="grid w-40 gap-1.5 text-sm font-medium">
-                        Line spacing (px)
-                        <Input
-                            type="number"
-                            min={8}
-                            max={40}
-                            required
-                            value={form.data.line_spacing}
-                            onChange={(event) =>
-                                form.setData('line_spacing', event.target.value)
-                            }
-                        />
-                    </label>
+                    <p className="text-sm text-muted-foreground">
+                        Line spacing of 1 gives 20 px between lines.
+                    </p>
                     <Button
                         type="submit"
                         disabled={!form.isDirty || form.processing}
@@ -76,6 +70,9 @@ function AnswerLineForm({
                                 </th>
                                 <th scope="col" className={thClass}>
                                     Number of lines
+                                </th>
+                                <th scope="col" className={thClass}>
+                                    Line spacing
                                 </th>
                                 <th scope="col" className={thClass}>
                                     Show lines
@@ -112,6 +109,27 @@ function AnswerLineForm({
                                         />
                                     </td>
                                     <td className={tdClass}>
+                                        <Input
+                                            type="number"
+                                            min={0.4}
+                                            max={2}
+                                            step={0.05}
+                                            required
+                                            className="w-24"
+                                            aria-label={`Line spacing for ${name}`}
+                                            value={
+                                                form.data.types[index]
+                                                    .line_spacing
+                                            }
+                                            onChange={(event) =>
+                                                form.setData(
+                                                    `types.${index}.line_spacing`,
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </td>
+                                    <td className={tdClass}>
                                         <Switch
                                             aria-label={`Show lines for ${name}`}
                                             checked={
@@ -130,7 +148,7 @@ function AnswerLineForm({
                             ))}
                             {types.length === 0 && (
                                 <tr>
-                                    <td colSpan={3} className={tdClass}>
+                                    <td colSpan={4} className={tdClass}>
                                         This subject has no subjective question
                                         types.
                                     </td>
