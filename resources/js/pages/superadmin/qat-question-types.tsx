@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
 import { Button, Card, PageHeader } from '@/components/tm';
 import { Switch } from '@/components/ui/switch';
 import { HeadingScopePicker } from './qat-catalogue/heading-scope';
@@ -124,7 +124,19 @@ export default function QatQuestionTypes({
     return (
         <div className="w-full min-w-0 space-y-5 p-4 md:p-6">
             <Head title="QAT Question Types" />
-            <PageHeader title="QAT Question Types" />
+            <PageHeader
+                title="QAT Question Types"
+                actions={
+                    <Button asChild variant="secondary">
+                        <Link
+                            href="/superadmin/qat-question-type-order"
+                            data={scope}
+                        >
+                            Question type order
+                        </Link>
+                    </Button>
+                }
+            />
             <HeadingScopePicker
                 url={url}
                 catalogues={catalogues}

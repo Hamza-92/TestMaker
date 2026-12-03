@@ -166,6 +166,10 @@ export function AppSidebar() {
                               href: '/superadmin/qat-question-types',
                           },
                           {
+                              title: 'Question Type Order',
+                              href: '/superadmin/qat-question-type-order',
+                          },
+                          {
                               title: 'Paper Sections',
                               href: '/superadmin/qat-paper-sections',
                           },

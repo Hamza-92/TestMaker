@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Superadmin;
 
 use App\Http\Controllers\Controller;
+use App\Support\Qat\QatPaperBuilder;
 use App\Support\Qat\QatQuestionTypeRules;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,16 @@ use Inertia\Response;
 class QatQuestionTypeController extends Controller
 {
     public function index(Request $request): Response
+    {
+        return $this->renderSettings($request);
+    }
+
+    public function order(Request $request, QatPaperBuilder $builder): Response
+    {
+        return $this->renderSettings($request, $builder);
+    }
+
+    private function renderSettings(Request $request, ?QatPaperBuilder $builder = null): Response
     {
         $filters = $request->validate([
             'catalogue_id' => ['nullable', 'integer'],
@@ -30,16 +41,50 @@ class QatQuestionTypeController extends Controller
         $rules = $selected ? QatQuestionTypeRules::forSubject($subject) : new QatQuestionTypeRules(null);
         $types = $selected ? $this->types($subject) : collect();
         $typeIds = $types->pluck('id')->all();
-
-        return Inertia::render('superadmin/qat-question-types', [
+        $props = [
             'catalogues' => DB::table('qat_catalogues')->orderByDesc('academic_year')->get(['id', 'academic_year as name']),
             'classes' => DB::table('qat_classes')->where('qat_catalogue_id', $catalogue)->orderBy('name')->get(['id', 'name']),
             'subjects' => $subjects,
             'scope' => ['catalogue_id' => $catalogue, 'class_id' => $class, 'subject_id' => $selected ? $subject : 0],
             'types' => $types,
-            'hiddenTypeIds' => array_values(array_intersect($rules->hiddenTypeIds, $typeIds)),
-            'orGroups' => $rules->groups,
+        ];
+        if ($builder === null) {
+            return Inertia::render('superadmin/qat-question-types', [
+                ...$props,
+                'hiddenTypeIds' => array_values(array_intersect($rules->hiddenTypeIds, $typeIds)),
+                'orGroups' => $rules->groups,
+            ]);
+        }
+
+        $source = $selected ? DB::table('qat_subjects as subject')
+            ->join('qat_classes as class', 'class.id', '=', 'subject.qat_class_id')
+            ->where('subject.id', $subject)
+            ->first(['subject.source_pattern_id', 'subject.subject_id', 'class.source_class_id']) : null;
+        $defaultRanks = $source ? $builder->typeRanks($source, $typeIds) : [];
+
+        return Inertia::render('superadmin/qat-question-type-order', [
+            ...$props,
+            'orderBlocks' => $rules->orderBlocks($types->map(fn ($type) => (object) $type), $defaultRanks),
+            'hasCustomOrder' => $rules->typeOrder !== [],
         ]);
+    }
+
+    public function updateOrder(Request $request, int $subject): RedirectResponse
+    {
+        abort_unless(DB::table('qat_subjects')->where('id', $subject)->exists(), 404);
+        $data = $request->validate([
+            'type_order' => ['required', 'array', 'list'],
+            'type_order.*' => ['required', 'integer', 'distinct'],
+        ]);
+        $order = array_map('intval', $data['type_order']);
+        $available = $this->types($subject)->pluck('id')->all();
+        if (count($order) !== count($available) || array_diff($order, $available) !== []) {
+            throw ValidationException::withMessages(['type_order' => 'Refresh the page and order the available question types for this subject.']);
+        }
+
+        $this->saveRules($subject, ['type_order' => $order]);
+
+        return back()->with('success', 'QAT question type order saved.');
     }
 
     public function update(Request $request, int $subject): RedirectResponse

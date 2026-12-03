@@ -69,6 +69,7 @@ type PoolType = {
 type Pool = {
     hidden_type_ids: number[];
     auto_or_groups?: AutoOrGroup[];
+    type_order?: number[] | null;
     types: PoolType[];
     questions: {
         data: QatQuestion[];
@@ -577,7 +578,11 @@ export default function QatGenerationForm({
     const filterPartnerId = partnersByPrimary.get(filterTypeId);
     const typeRanks = useMemo(
         () =>
-            new Map((pool?.types ?? []).map((type, index) => [type.id, index])),
+            new Map(
+                (pool?.type_order ?? pool?.types.map(({ id }) => id) ?? []).map(
+                    (id, index) => [id, index],
+                ),
+            ),
         [pool],
     );
     const selectedManual = useMemo(

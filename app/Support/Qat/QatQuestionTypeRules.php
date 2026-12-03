@@ -31,12 +31,15 @@ final class QatQuestionTypeRules
 
     public readonly array $groups;
 
+    public readonly array $typeOrder;
+
     private array $partners = [];
 
     public function __construct(?string $json)
     {
         $rules = json_decode($json ?? '', true) ?: [];
         $this->hiddenTypeIds = $rules['hidden_type_ids'] ?? [];
+        $this->typeOrder = $rules['type_order'] ?? [];
         $this->groups = $rules['or_groups'] ?? [
             ...array_map(fn ($pair) => [
                 'type_ids' => [$pair['type_id'], $pair['partner_id']],
@@ -84,6 +87,30 @@ final class QatQuestionTypeRules
     public function partner(int $type): ?int
     {
         return $this->partners[$type] ?? null;
+    }
+
+    public function orderBlocks(Collection $types, array $defaultRanks): array
+    {
+        $savedRanks = array_flip($this->typeOrder);
+        $groupKeys = [];
+        foreach ($this->groups as $group) {
+            foreach ($group['type_ids'] as $id) {
+                $groupKeys[$id] = $group['type_ids'][0];
+            }
+        }
+
+        $blocks = ['objective' => [], 'subjective' => []];
+        $ordered = $types->sortBy(fn ($type) => [
+            $savedRanks[$type->id] ?? PHP_INT_MAX,
+            $defaultRanks[$type->id] ?? PHP_INT_MAX,
+        ]);
+        foreach ($ordered as $type) {
+            $kind = $type->is_objective ? 'objective' : 'subjective';
+            $key = $groupKeys[$type->id] ?? $type->id;
+            $blocks[$kind][$key][] = (int) $type->id;
+        }
+
+        return array_map('array_values', $blocks);
     }
 
     public function autoDistribution(Collection $sections, array $groups): Collection

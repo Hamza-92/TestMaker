@@ -509,6 +509,68 @@ test('subject question type settings control the customer pool and templates in 
     ])->assertUnprocessable()->assertJsonValidationErrors('manual_questions');
 });
 
+test('subject question type order moves OR groups together in the picker and new papers', function (string $mode) {
+    [$written, [$writtenQuestion]] = addQatTypeToChapter($this->chapterId, 'Written', 181, 1);
+    [$partner, [$partnerQuestion]] = addQatTypeToChapter($this->chapterId, 'Translation', 182, 1);
+    [$firstObjective, [$firstObjectiveQuestion]] = addQatTypeToChapter($this->chapterId, 'First MCQ', 183, 1);
+    [$secondObjective, [$secondObjectiveQuestion]] = addQatTypeToChapter($this->chapterId, 'Second MCQ', 184, 1);
+    QuestionType::query()->whereIn('id', [$firstObjective, $secondObjective])->update(['is_objective' => true]);
+    DB::table('qat_chapter_months')->insert(['qat_chapter_id' => $this->chapterId, 'month' => 4]);
+
+    $primary = $this->type->id;
+    $group = ['type_ids' => [$primary, $partner], 'random_pick' => false];
+    $scope = ['catalogue_id' => DB::table('qat_catalogues')->value('id'), 'class_id' => $this->classId, 'subject_id' => $this->subjectId];
+    $orderRoute = route('superadmin.qat-question-types.order.update', $this->subjectId);
+    $poolScope = ['subject_id' => $this->subjectId, 'syllabus' => 'custom', 'chapter_ids' => [$this->chapterId]];
+    $order = [$secondObjective, $firstObjective, $written, $partner, $primary];
+
+    $delegate = User::factory()->create(['user_type' => UserType::SuperAdmin, 'created_by' => $this->admin->id]);
+    $this->actingAs($delegate)->get(route('superadmin.qat-question-types.order', $scope))->assertForbidden();
+    $this->putJson($orderRoute, ['type_order' => $order])->assertForbidden();
+    $fallback = $this->actingAs($this->school)->postJson(route('customer.qat.questions'), $poolScope)->assertOk();
+    expect(array_column($fallback->json('types'), 'id'))->toBe([$firstObjective, $secondObjective, $primary, $written, $partner]);
+
+    $this->actingAs($this->admin)->put(route('superadmin.qat-question-types.groups.update', $this->subjectId), ['or_groups' => [$group]])->assertRedirect();
+    $this->putJson($orderRoute, ['type_order' => [999999, ...array_slice($order, 1)]])
+        ->assertUnprocessable()->assertJsonValidationErrors('type_order');
+    $this->putJson($orderRoute, ['type_order' => [$primary, $primary]])->assertUnprocessable();
+    $this->put($orderRoute, ['type_order' => $order])->assertRedirect()->assertSessionHasNoErrors();
+    $this->get(route('superadmin.qat-question-types.order', $scope))->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('superadmin/qat-question-type-order')
+            ->where('orderBlocks', ['objective' => [[$secondObjective], [$firstObjective]], 'subjective' => [[$written], [$partner, $primary]]]));
+    $this->get(route('superadmin.qat-question-types.index', $scope))->assertOk()
+        ->assertInertia(fn ($page) => $page->where('orGroups', [$group])->missing('orderBlocks'));
+
+    $this->actingAs($this->school);
+    foreach ([$poolScope, [...$poolScope, 'syllabus' => 'qat', 'chapter_ids' => [], 'months' => [4]]] as $selection) {
+        $pool = $this->postJson(route('customer.qat.questions'), $selection)->assertOk()->assertJsonPath('type_order', $order);
+        expect(array_column($pool->json('types'), 'id'))->toBe($order)
+            ->and(array_values(array_unique(array_column($pool->json('questions.data'), 'question_type_id'))))->toBe($order);
+    }
+
+    $payload = [...$this->payload, 'selection_method' => 'manual',
+        'manual_questions' => array_map(fn ($id) => ['id' => $id, 'marks' => 1], [
+            $this->questions[0], $partnerQuestion, $firstObjectiveQuestion, $writtenQuestion, $secondObjectiveQuestion,
+        ]),
+        'or_pairs' => [['type_id' => $primary, 'partner_id' => $partner]],
+    ];
+    if ($mode === 'auto') {
+        $payload = [...$payload, 'mode' => 'auto', 'syllabus' => 'qat', 'chapter_ids' => [], 'months' => [4], 'or_pairs' => [],
+            'sections' => array_map(fn ($id) => ['question_type_id' => $id, 'quantity' => 1, 'marks' => 1], [$primary, $written, $firstObjective, $secondObjective]),
+        ];
+    }
+    $preview = $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated()->json('preview_url');
+    $this->get($preview)->assertOk()->assertInertia(fn ($page) => $page
+        ->has('paper.paper_data.sections', 4)
+        ->where('paper.paper_data.sections.0.question_type_id', $secondObjective)
+        ->where('paper.paper_data.sections.1.question_type_id', $firstObjective)
+        ->where('paper.paper_data.sections.2.question_type_id', $written)
+        ->where('paper.paper_data.sections.3.question_type_id', $primary)
+        ->where('paper.paper_data.sections.3.questions.0.question_type_id', $partner)
+        ->where('paper.paper_data.sections.3.questions.0.'.($mode === 'auto' ? 'or_questions.0' : 'or_question').'.question_type_id', $primary));
+})->with(['manual', 'auto']);
+
 test('automatic QAT OR groups share a template slot and reserve eligible questions for later variants', function () {
     [$story, $stories] = addQatTypeToChapter($this->chapterId, 'Story', 210, 2);
     $otherChapter = DB::table('qat_chapters')->where('qat_subject_id', $this->subjectId)->where('id', '!=', $this->chapterId)->value('id');

@@ -78,13 +78,24 @@ class QatPaperController extends Controller
                 : collect();
         }
 
+        $typeRanks = $builder->customTypeRanks($subject, $rules);
+        if ($typeRanks !== null) {
+            $types = $types->sortBy(fn ($type) => $typeRanks[$type->id] ?? PHP_INT_MAX)->values();
+            $questions = $questions->sortBy(fn ($question) => $typeRanks[$question['question_type_id']] ?? PHP_INT_MAX)->values();
+        }
         $availableTypeIds = $types->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $availableAnchors = array_map(fn ($group) => $group['type_ids'][0], array_filter(
+            $rules->groups, fn ($group) => array_intersect($group['type_ids'], $availableTypeIds) !== [],
+        ));
 
         return response()->json([
             'medium' => $subject->medium,
             'hidden_type_ids' => $rules->hiddenTypeIds,
             'random_or_groups' => $rules->randomGroups,
             'auto_or_groups' => $rules->groups,
+            'type_order' => $typeRanks === null ? null : array_values(array_intersect(
+                array_keys($typeRanks), [...$availableTypeIds, ...$availableAnchors],
+            )),
             'types' => $types->map(fn ($type) => [
                 'id' => (int) $type->id,
                 'name' => $type->name ?: 'Question type '.$type->id,
@@ -183,6 +194,7 @@ class QatPaperController extends Controller
             $subject->medium,
         )->keyBy('id');
         $typeIds = $pool->pluck('question_type_id')->map(fn ($id) => (int) $id)->unique()->all();
+        $customTypeRanks = $builder->customTypeRanks($subject, $rules);
         $requestedPairs = $data['or_pairs'] ?? [];
         if ($data['mode'] === 'auto') {
             $randomMembers = array_merge([], ...array_column($rules->randomGroups, 'type_ids'));
@@ -270,7 +282,7 @@ class QatPaperController extends Controller
                             ])->values()->all(),
                         ];
                     }
-                    $paperSections[] = $members ? $builder->orGroupSection($typeId, $choices) : $choices[0];
+                    $paperSections[] = $members ? $builder->orGroupSection($typeId, $choices, $customTypeRanks) : $choices[0];
                 }
                 $prepared[] = $paperSections;
             }
@@ -312,9 +324,9 @@ class QatPaperController extends Controller
                 ])->values()->all();
         }
 
-        $typeRanks = $builder->typeRanks($subject, $typeIds);
+        $typeRanks = $customTypeRanks ?? $builder->typeRanks($subject, $typeIds);
         foreach ($prepared as &$paperSections) {
-            $paperSections = $builder->pairSections($paperSections, $pairs);
+            $paperSections = $builder->pairSections($paperSections, $pairs, $customTypeRanks);
             if (collect($paperSections)->sum(fn ($section) => count($section['questions'])) > 100) {
                 throw ValidationException::withMessages(['sections' => 'Choose up to 100 questions across the paper sections.']);
             }

@@ -125,7 +125,7 @@ final class QatPaperBuilder
             ->when($topicIds !== null, fn (Builder $query) => $query->whereIn('topic.source_topic_id', $topicIds));
     }
 
-    public function pairSections(array $sections, array $pairs): array
+    public function pairSections(array $sections, array $pairs, ?array $typeRanks = null): array
     {
         $sections = collect($sections)->keyBy('question_type_id');
         foreach ($pairs as ['type_id' => $type, 'partner_id' => $partner]) {
@@ -134,6 +134,9 @@ final class QatPaperBuilder
             if (! $primary || ! $alternative || count($primary['questions']) !== count($alternative['questions'])) {
                 throw ValidationException::withMessages(['or_pairs' => 'Select the same number of questions from both types in each OR pair.']);
             }
+
+            [$primary, $alternative] = $this->orderOrChoices([$primary, $alternative], $typeRanks);
+            $primary['question_type_id'] = $type;
 
             foreach ($primary['questions'] as $index => &$question) {
                 $other = $alternative['questions'][$index];
@@ -152,8 +155,9 @@ final class QatPaperBuilder
         return $sections->values()->all();
     }
 
-    public function orGroupSection(int $anchor, array $choices): array
+    public function orGroupSection(int $anchor, array $choices, ?array $typeRanks = null): array
     {
+        $choices = $this->orderOrChoices($choices, $typeRanks);
         $section = array_shift($choices);
         $section['question_type_id'] = $anchor;
         if ($choices === []) {
@@ -170,6 +174,16 @@ final class QatPaperBuilder
         unset($question);
 
         return $section;
+    }
+
+    private function orderOrChoices(array $choices, ?array $typeRanks): array
+    {
+        if ($typeRanks !== null && collect($choices)->pluck('questions.0.is_objective')->unique()->count() === 1) {
+            usort($choices, fn ($left, $right) => ($typeRanks[$left['question_type_id']] ?? PHP_INT_MAX)
+                <=> ($typeRanks[$right['question_type_id']] ?? PHP_INT_MAX));
+        }
+
+        return $choices;
     }
 
     public function withTypeOrder(Builder $query, object $subject): Builder
@@ -202,6 +216,18 @@ final class QatPaperBuilder
         );
 
         return array_flip($this->orderByType($query)->pluck('type.id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    public function customTypeRanks(object $subject, QatQuestionTypeRules $rules): ?array
+    {
+        if ($rules->typeOrder === []) {
+            return null;
+        }
+
+        $types = QatQuestionTypeRules::availableTypes((int) $subject->id);
+        $blocks = $rules->orderBlocks($types, $this->typeRanks($subject, $types->pluck('id')->all()));
+
+        return array_flip(array_merge([], ...$blocks['objective'], ...$blocks['subjective']));
     }
 
     public function typeHeadings(object $subject, array $typeIds, array $overrides = []): array
