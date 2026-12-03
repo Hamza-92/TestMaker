@@ -280,7 +280,7 @@ function measure(root: HTMLElement) {
         });
     });
     const lines: PaperInterval[] = Array.from(
-        root.querySelectorAll('img, svg, .katex'),
+        root.querySelectorAll('img, svg, .katex, [data-qat-answer-line]'),
     ).map(interval);
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const range = document.createRange();

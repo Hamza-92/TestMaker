@@ -571,6 +571,60 @@ test('subject question type order moves OR groups together in the picker and new
         ->where('paper.paper_data.sections.3.questions.0.'.($mode === 'auto' ? 'or_questions.0' : 'or_question').'.question_type_id', $primary));
 })->with(['manual', 'auto']);
 
+test('QAT answer line settings default to five and are captured with the paper and its OR choices', function () {
+    [$partner, [$partnerQuestion]] = addQatTypeToChapter($this->chapterId, 'Translation', 191, 1);
+    [$extra, [$extraQuestion]] = addQatTypeToChapter($this->chapterId, 'Written', 192, 1);
+    [$objective] = addQatTypeToChapter($this->chapterId, 'Objective', 193, 1);
+    QuestionType::query()->whereKey($objective)->update(['is_objective' => true]);
+    $primary = $this->type->id;
+    $scope = ['catalogue_id' => DB::table('qat_catalogues')->value('id'), 'class_id' => $this->classId, 'subject_id' => $this->subjectId];
+    $index = route('superadmin.qat-answer-lines.index', $scope);
+    $update = route('superadmin.qat-answer-lines.update', $this->subjectId);
+    $pair = ['type_id' => $primary, 'partner_id' => $partner];
+    $settings = ['line_spacing' => 26, 'types' => [
+        ['id' => $primary, 'line_count' => 7, 'show_lines' => true],
+        ['id' => $partner, 'line_count' => 3, 'show_lines' => false],
+    ]];
+    $payload = [...$this->payload, 'selection_method' => 'manual', 'or_pairs' => [$pair],
+        'manual_questions' => array_map(fn ($id) => ['id' => $id, 'marks' => 2], [$this->questions[0], $partnerQuestion, $extraQuestion]),
+    ];
+
+    $delegate = User::factory()->create(['user_type' => UserType::SuperAdmin, 'created_by' => $this->admin->id]);
+    $this->actingAs($delegate)->get($index)->assertForbidden();
+    $this->putJson($update, $settings)->assertForbidden();
+    $this->actingAs($this->admin)->get($index)->assertOk()->assertInertia(fn ($page) => $page
+        ->component('superadmin/qat-answer-lines')->has('types', 3)
+        ->where('settings', ['line_spacing' => 20, 'default_line_count' => 5, 'types' => []]));
+    $this->putJson($update, [...$settings, 'line_spacing' => 0])->assertUnprocessable()->assertJsonValidationErrors('line_spacing');
+    $this->putJson($update, [...$settings, 'types' => [['id' => 999999, 'line_count' => 5, 'show_lines' => true]]])
+        ->assertUnprocessable()->assertJsonValidationErrors('types');
+    $this->putJson($update, [...$settings, 'types' => [['id' => $objective, 'line_count' => 5, 'show_lines' => true]]])
+        ->assertUnprocessable()->assertJsonValidationErrors('types');
+    $this->put(route('superadmin.qat-question-types.update', $this->subjectId), ['hidden_type_ids' => [], 'or_pairs' => [$pair]])->assertRedirect();
+
+    $this->actingAs($this->school);
+    $preview = $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated()->json('preview_url');
+    $this->get($preview)->assertOk()->assertInertia(fn ($page) => $page
+        ->where('paper.paper_data.answer_lines', ['line_spacing' => 20, 'default_line_count' => 5, 'types' => []]));
+
+    $this->actingAs($this->admin)->put($update, $settings)->assertRedirect()->assertSessionHasNoErrors();
+    $this->get($index)->assertOk()->assertInertia(fn ($page) => $page
+        ->where('settings.line_spacing', 26)->where("settings.types.$partner.show_lines", false));
+    $this->actingAs($this->school);
+    $preview = $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated()->json('preview_url');
+    $assertSettings = fn ($page) => $page
+        ->where('paper.paper_data.answer_lines.line_spacing', 26)
+        ->where('paper.paper_data.answer_lines.default_line_count', 5)
+        ->where("paper.paper_data.answer_lines.types.$primary", ['line_count' => 7, 'show_lines' => true])
+        ->where("paper.paper_data.answer_lines.types.$partner", ['line_count' => 3, 'show_lines' => false])
+        ->missing("paper.paper_data.answer_lines.types.$extra")
+        ->where('paper.paper_data.sections.0.questions.0.or_question.question_type_id', $partner);
+    $this->get($preview)->assertOk()->assertInertia($assertSettings);
+    $saved = $this->postJson(route('customer.qat.previews.save', basename($preview)))->assertCreated()->json('paper_id');
+    $this->actingAs($this->admin)->put($update, ['line_spacing' => 30, 'types' => []])->assertRedirect();
+    $this->actingAs($this->school)->get(route('customer.qat.papers.show', $saved))->assertOk()->assertInertia($assertSettings);
+});
+
 test('automatic QAT OR groups share a template slot and reserve eligible questions for later variants', function () {
     [$story, $stories] = addQatTypeToChapter($this->chapterId, 'Story', 210, 2);
     $otherChapter = DB::table('qat_chapters')->where('qat_subject_id', $this->subjectId)->where('id', '!=', $this->chapterId)->value('id');

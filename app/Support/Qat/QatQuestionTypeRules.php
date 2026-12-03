@@ -8,6 +8,10 @@ use Illuminate\Validation\ValidationException;
 
 final class QatQuestionTypeRules
 {
+    public const DEFAULT_ANSWER_LINE_SPACING = 20;
+
+    public const DEFAULT_ANSWER_LINE_COUNT = 5;
+
     public const PAIR_RULES = [
         'or_pairs' => ['sometimes', 'array', 'max:100'],
         'or_pairs.*.type_id' => ['required', 'integer'],
@@ -33,6 +37,8 @@ final class QatQuestionTypeRules
 
     public readonly array $typeOrder;
 
+    public readonly array $answerLines;
+
     private array $partners = [];
 
     public function __construct(?string $json)
@@ -40,6 +46,12 @@ final class QatQuestionTypeRules
         $rules = json_decode($json ?? '', true) ?: [];
         $this->hiddenTypeIds = $rules['hidden_type_ids'] ?? [];
         $this->typeOrder = $rules['type_order'] ?? [];
+        $answerLines = $rules['answer_lines'] ?? [];
+        $this->answerLines = [
+            'line_spacing' => $answerLines['line_spacing'] ?? self::DEFAULT_ANSWER_LINE_SPACING,
+            'default_line_count' => self::DEFAULT_ANSWER_LINE_COUNT,
+            'types' => $answerLines['types'] ?? [],
+        ];
         $this->groups = $rules['or_groups'] ?? [
             ...array_map(fn ($pair) => [
                 'type_ids' => [$pair['type_id'], $pair['partner_id']],

@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
+import { QatAnswerLines } from '@/components/qat/answer-lines';
+import type { QatAnswerLineSettings } from '@/components/qat/answer-lines';
 import { useQatTrial } from '@/components/qat/trial-status';
 import { Button } from '@/components/tm';
 import { Switch } from '@/components/ui/switch';
@@ -133,6 +135,7 @@ type QatPaperView = {
             chapter_number: number | null;
         }[];
         sections: PaperSection[];
+        answer_lines?: QatAnswerLineSettings;
         section_layout?: PaperSectionLayout | null;
     };
 };
@@ -526,6 +529,7 @@ function QatPaperQuestion({
     objectiveSettings,
     medium,
     sideBySide,
+    answerLineSettings,
 }: {
     question: PaperQuestion;
     number?: number | string;
@@ -535,10 +539,11 @@ function QatPaperQuestion({
     objectiveSettings: QatObjectiveSettings;
     medium: QatMedium;
     sideBySide: boolean;
+    answerLineSettings?: QatAnswerLineSettings;
 }) {
     const alternatives = paperAlternatives(question);
-    const renderQuestion = (item: QatQuestion, mainNumber?: number) =>
-        item.is_objective ? (
+    function renderQuestion(item: QatQuestion, mainNumber?: number) {
+        return item.is_objective ? (
             <QatObjectiveQuestion
                 question={item}
                 number={number}
@@ -548,13 +553,22 @@ function QatPaperQuestion({
                 displayMedium={medium}
             />
         ) : (
-            <QatQuestionContent
-                question={item}
-                number={number === undefined ? undefined : String(number)}
-                typeNumber={mainNumber}
-                displayMedium={medium}
-            />
+            <>
+                <QatQuestionContent
+                    question={item}
+                    number={number === undefined ? undefined : String(number)}
+                    typeNumber={mainNumber}
+                    displayMedium={medium}
+                />
+                {answerLineSettings && (
+                    <QatAnswerLines
+                        settings={answerLineSettings}
+                        typeId={item.question_type_id}
+                    />
+                )}
+            </>
         );
+    }
 
     if (sideBySide && alternatives[0]) {
         return (
@@ -623,6 +637,7 @@ function QatPaperType({
     showAnswers,
     objectiveSettings,
     medium,
+    answerLineSettings,
 }: {
     section: PaperSection;
     typeNumber: number;
@@ -630,6 +645,7 @@ function QatPaperType({
     showAnswers: boolean;
     objectiveSettings: QatObjectiveSettings;
     medium: QatMedium;
+    answerLineSettings?: QatAnswerLineSettings;
 }) {
     const isObjective = objectiveNumbers !== undefined;
     const hideHeading = section.hide_heading === true;
@@ -694,6 +710,7 @@ function QatPaperType({
                             objectiveSettings={objectiveSettings}
                             medium={medium}
                             sideBySide={Boolean(pairedAlternative)}
+                            answerLineSettings={answerLineSettings}
                         />
                     );
                 })}
@@ -776,6 +793,7 @@ export default function QatPaper({
     const objectiveNumbersBySection =
         objectiveQuestionNumbers(objectiveSections);
     const sectionLayout = paper.paper_data.section_layout;
+    const answerLineSettings = paper.paper_data.answer_lines;
     const showObjectiveHeading =
         objectiveQuestions.length > 0 &&
         sectionLayout?.show_objective_section !== false;
@@ -1308,6 +1326,9 @@ export default function QatPaper({
                                                             objectiveSettings
                                                         }
                                                         medium={medium}
+                                                        answerLineSettings={
+                                                            answerLineSettings
+                                                        }
                                                     />
                                                 ),
                                             )}
@@ -1344,6 +1365,9 @@ export default function QatPaper({
                                                         objectiveSettings
                                                     }
                                                     medium={medium}
+                                                    answerLineSettings={
+                                                        answerLineSettings
+                                                    }
                                                 />
                                             ))}
                                         </div>

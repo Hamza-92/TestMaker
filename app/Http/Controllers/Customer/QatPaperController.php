@@ -412,6 +412,7 @@ class QatPaperController extends Controller
                     ] : null,
                     'variant' => count($prepared) > 1 ? chr(65 + $index) : null,
                     'sections' => $sections,
+                    'answer_lines' => $rules->answerLines,
                     'section_layout' => ! empty($sectionLayout['is_active']) ? $sectionLayout : null,
                 ],
             ];

@@ -174,6 +174,10 @@ export function AppSidebar() {
                               href: '/superadmin/qat-paper-sections',
                           },
                           {
+                              title: 'Answer Lines',
+                              href: '/superadmin/qat-answer-lines',
+                          },
+                          {
                               title: 'Question Headings',
                               href: '/superadmin/qat-question-headings',
                           },
