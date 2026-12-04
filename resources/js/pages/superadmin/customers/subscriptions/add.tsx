@@ -39,6 +39,7 @@ interface Customer {
 }
 
 interface Props {
+    paymentMethods: { value: string; label: string }[];
     customer: Customer;
     planNames: string[];
     patterns: AccessPattern[];
@@ -189,7 +190,16 @@ function DateInput({ className, ...props }: Omit<React.ComponentProps<'input'>, 
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function AddCustomerSubscription({ customer, planNames, patterns, classes, subjects, patternClassMap, classSubjectMap }: Props) {
+export default function AddCustomerSubscription({
+    customer,
+    paymentMethods,
+    planNames,
+    patterns,
+    classes,
+    subjects,
+    patternClassMap,
+    classSubjectMap,
+}: Props) {
     const { can } = usePermission();
     const today = new Date().toISOString().slice(0, 10);
     const receiptRef = useRef<HTMLInputElement>(null);
@@ -531,10 +541,21 @@ export default function AddCustomerSubscription({ customer, planNames, patterns,
                                                 </div>
                                             </SelectTrigger>
                                             <SelectContent>
-                                                <SelectItem value="cash">Cash</SelectItem>
-                                                <SelectItem value="bank_transfer">Bank Transfer</SelectItem>
-                                                <SelectItem value="online">Online</SelectItem>
-                                                <SelectItem value="cheque">Cheque</SelectItem>
+                                                        {paymentMethods.map(
+                                                            ({
+                                                                value,
+                                                                label,
+                                                            }) => (
+                                                                <SelectItem
+                                                                    key={value}
+                                                                    value={
+                                                                        value
+                                                                    }
+                                                                >
+                                                                    {label}
+                                                                </SelectItem>
+                                                            ),
+                                                        )}
                                             </SelectContent>
                                         </Select>
                                     </Field>

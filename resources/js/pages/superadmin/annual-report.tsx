@@ -12,6 +12,8 @@ interface ReportRow {
     online: string;
     cash: string;
     cheque: string;
+    jazzcash: string;
+    easypaisa: string;
     other: string;
 }
 
@@ -25,6 +27,8 @@ const columns: { key: keyof ReportRow; label: string }[] = [
     { key: 'online', label: 'Online' },
     { key: 'cash', label: 'Cash' },
     { key: 'cheque', label: 'Cheque' },
+    { key: 'jazzcash', label: 'JazzCash' },
+    { key: 'easypaisa', label: 'Easypaisa' },
     { key: 'other', label: 'Other' },
 ];
 

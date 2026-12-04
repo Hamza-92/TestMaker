@@ -144,6 +144,7 @@ interface AuditLog {
 interface Props {
     customer: Customer;
     subscription: Subscription;
+    paymentMethods: { value: string; label: string }[];
     paymentLogs: PaymentLog[];
     paymentSummary: PaymentSummary;
     auditLogs: AuditLog[];
@@ -519,6 +520,7 @@ function DetailRow({
 export default function ShowSubscription({
     customer,
     subscription,
+    paymentMethods,
     paymentLogs,
     paymentSummary,
     auditLogs,
@@ -1080,18 +1082,16 @@ export default function ShowSubscription({
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="online">
-                                            Online
-                                        </SelectItem>
-                                        <SelectItem value="bank_transfer">
-                                            Bank Transfer
-                                        </SelectItem>
-                                        <SelectItem value="cash">
-                                            Cash
-                                        </SelectItem>
-                                        <SelectItem value="cheque">
-                                            Cheque
-                                        </SelectItem>
+                                        {paymentMethods.map(
+                                            ({ value, label }) => (
+                                                <SelectItem
+                                                    key={value}
+                                                    value={value}
+                                                >
+                                                    {label}
+                                                </SelectItem>
+                                            ),
+                                        )}
                                     </SelectContent>
                                 </Select>
                                 {paymentErrors.payment_method && (

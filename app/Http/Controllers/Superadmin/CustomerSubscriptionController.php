@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Superadmin;
 
 use App\Enums\AuditEvent;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
@@ -88,6 +89,7 @@ class CustomerSubscriptionController extends Controller
 
         return Inertia::render('superadmin/customers/subscriptions/show', [
             'customer' => $customer->only(['id', 'name', 'email', 'school_name']),
+            'paymentMethods' => PaymentMethod::options(),
             'subscription' => [
                 'id' => $subscription->id,
                 'name' => $subscription->name,
@@ -420,6 +422,7 @@ class CustomerSubscriptionController extends Controller
 
         return Inertia::render('superadmin/customers/subscriptions/add', [
             'customer' => $customer->only(['id', 'name', 'email', 'school_name']),
+            'paymentMethods' => PaymentMethod::options(),
             'planNames' => self::PLAN_NAMES,
             'patterns' => $resources['patterns'],
             'classes' => $resources['classes'],
@@ -471,7 +474,7 @@ class CustomerSubscriptionController extends Controller
             ],
             'payment_method' => [
                 Rule::requiredIf(fn () => $request->boolean('has_payment')),
-                'nullable', 'in:cash,bank_transfer,online,cheque',
+                'nullable', Rule::enum(PaymentMethod::class),
             ],
             'next_payment_date' => [
                 Rule::requiredIf(fn () => $request->boolean('has_payment') &&
@@ -610,7 +613,7 @@ class CustomerSubscriptionController extends Controller
         return $request->validate([
             'amount' => ['required', 'integer', 'min:1'],
             'commission_amount' => ['nullable', 'integer', 'min:0', 'lte:amount'],
-            'payment_method' => ['required', 'in:cash,bank_transfer,online,cheque'],
+            'payment_method' => ['required', Rule::enum(PaymentMethod::class)],
             'account_number' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'receipt' => [

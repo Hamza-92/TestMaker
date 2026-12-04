@@ -98,7 +98,7 @@ it('creates a subscription without auto-creating a payment record', function () 
     expect($subscription->payment_due_date)->toBeNull();
 });
 
-it('lets a subscription creator record an initial payment but not review it', function () {
+it('lets a subscription creator record an initial payment but not review it', function (PaymentMethod $method) {
     $this->seed(PermissionSeeder::class);
     $master = makeSuperAdmin();
     $admin = User::factory()->create([
@@ -123,7 +123,7 @@ it('lets a subscription creator record an initial payment but not review it', fu
             'status' => 'active',
             'has_payment' => true,
             'payment_paid' => 1200,
-            'payment_method' => PaymentMethod::Online->value,
+            'payment_method' => $method->value,
             'receipt' => UploadedFile::fake()->image('receipt.png'),
         ])->assertSessionHasNoErrors();
 
@@ -131,6 +131,7 @@ it('lets a subscription creator record an initial payment but not review it', fu
     $payment = PaymentLog::query()->sole();
 
     expect($payment->status)->toBe(PaymentStatus::PendingReview)
+        ->and($payment->payment_method)->toBe($method)
         ->and($payment->created_by)->toBe($admin->id)
         ->and($payment->attachments)->toHaveCount(1);
 
@@ -138,7 +139,7 @@ it('lets a subscription creator record an initial payment but not review it', fu
         ->patch(route('superadmin.customers.subscriptions.payment-logs.review', [$customer, $subscription, $payment]), [
             'status' => PaymentStatus::Approved->value,
         ])->assertForbidden();
-});
+})->with([PaymentMethod::Online, PaymentMethod::JazzCash, PaymentMethod::Easypaisa]);
 
 it('accepts only the listed plan names for new subscriptions and renames', function () {
     $admin = makeSuperAdmin();
@@ -234,7 +235,7 @@ it('does not allow a subscription edit to change legacy commission', function ()
         ->and(PaymentLog::count())->toBe(0);
 });
 
-it('stores subscription payments in pending review status', function () {
+it('stores subscription payments in pending review status', function (PaymentMethod $method) {
     $admin = makeSuperAdmin();
     $customer = makeCustomer();
     $subscription = makeSubscription($customer, $admin);
@@ -246,7 +247,7 @@ it('stores subscription payments in pending review status', function () {
         ->post(route('superadmin.customers.subscriptions.payment-logs.store', [$customer, $subscription]), [
             'amount' => '400',
             'commission_amount' => 50,
-            'payment_method' => PaymentMethod::Online->value,
+            'payment_method' => $method->value,
             'account_number' => 'TXN-2002',
             'status' => PaymentStatus::Approved->value,
             'notes' => 'Uploaded by admin',
@@ -258,10 +259,10 @@ it('stores subscription payments in pending review status', function () {
     $payment = PaymentLog::query()->sole();
 
     expect($payment->status)->toBe(PaymentStatus::PendingReview)
-        ->and($payment->payment_method)->toBe(PaymentMethod::Online)
+        ->and($payment->payment_method)->toBe($method)
         ->and($payment->commission_amount)->toBe(50)
         ->and((string) $payment->amount)->toBe('400.00');
-});
+})->with([PaymentMethod::Online, PaymentMethod::JazzCash, PaymentMethod::Easypaisa]);
 
 it('lets a subscription editor record a payment while keeping review restricted', function () {
     $this->seed(PermissionSeeder::class);

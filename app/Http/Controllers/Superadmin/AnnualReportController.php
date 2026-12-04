@@ -51,6 +51,8 @@ class AnnualReportController extends Controller
                 'online' => 0,
                 'cash' => 0,
                 'cheque' => 0,
+                'jazzcash' => 0,
+                'easypaisa' => 0,
                 'other' => 0,
             ];
         }

@@ -78,6 +78,8 @@ it('reports approved payments commissions and expenses by Pakistan calendar mont
     reportPayment($this->master, $customer, 5, '50.00', 'online', '2026-10-01 00:30:00', $first->subscription);
     reportPayment($this->master, $customer, 30, '200.00', 'bank_transfer', '2026-10-15 12:00:00');
     reportPayment($this->master, $customer, 10, '75.00', 'cheque', '2026-11-01 00:00:00');
+    reportPayment($this->master, $customer, 0, '30.00', 'jazzcash', '2026-11-02 12:00:00');
+    reportPayment($this->master, $customer, 0, '45.00', 'easypaisa', '2026-11-03 12:00:00');
     Expense::create(['name' => 'Rent', 'amount' => '40.00', 'created_by' => $this->master->id]);
 
     $report = $this->actingAs($this->master)
@@ -93,9 +95,11 @@ it('reports approved payments commissions and expenses by Pakistan calendar mont
         ->and($report['months'][9]['commissions'])->toBe('35.00')
         ->and($report['months'][9]['expenses'])->toBe('40.00')
         ->and($report['months'][9]['profit'])->toBe('175.00')
-        ->and($report['months'][10]['gross'])->toBe('75.00')
-        ->and($report['totals']['gross'])->toBe('425.00')
-        ->and($report['totals']['profit'])->toBe('320.00');
+        ->and($report['months'][10]['gross'])->toBe('150.00')
+        ->and($report['totals']['jazzcash'])->toBe('30.00')
+        ->and($report['totals']['easypaisa'])->toBe('45.00')
+        ->and($report['totals']['gross'])->toBe('500.00')
+        ->and($report['totals']['profit'])->toBe('395.00');
 
     $priorYear = $this->get(route('superadmin.payments.annual-report', ['year' => 2025]))
         ->assertOk()->viewData('page')['props'];
