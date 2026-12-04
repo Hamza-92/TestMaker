@@ -6,7 +6,8 @@
 @font-face {
     font-family: 'Jameel Noori Nastaleeq';
     src:
-        url('/fonts/Jameel-Noori-Nastaleeq-Regular.woff2') format('woff2'),
+        url('/fonts/Jameel-Noori-Nastaleeq-Regular.9aec901cb316.woff2')
+            format('woff2'),
         url('/fonts/Jameel-Noori-Nastaleeq-Regular.ttf') format('truetype');
     font-style: normal;
     font-weight: 400;
