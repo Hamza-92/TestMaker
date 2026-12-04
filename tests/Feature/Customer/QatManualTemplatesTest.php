@@ -73,6 +73,95 @@ test('manual QAT lists active templates for the accessible subjects', function (
         ->assertInertia(fn ($page) => $page->has('templates', 1)->where('templates.0.id', $this->templateId));
 });
 
+test('QAT templates keep repeated blocks in order with independent quantities and marks', function (string $mode) {
+    [$objective, [$objectiveQuestion]] = addQatTypeToChapter($this->chapterId, 'Objective', 601, 1);
+    QuestionType::query()->whereKey($objective)->update(['is_objective' => true]);
+    DB::table('qat_chapter_months')->insert(['qat_chapter_id' => $this->chapterId, 'month' => 4]);
+    $third = DB::table('qat_questions')->insertGetId([
+        'qat_chapter_id' => $this->chapterId, 'source_question_id' => 602,
+        'question_type_id' => $this->type->id, 'status' => true,
+        'question_data' => json_encode(['statement_en' => 'Third short question']),
+    ]);
+    $sections = [
+        ['question_type_id' => $this->type->id, 'quantity' => 1, 'required_questions' => 1, 'marks' => 2],
+        ['question_type_id' => $objective, 'quantity' => 1, 'required_questions' => 1, 'marks' => 1],
+        ['question_type_id' => $this->type->id, 'quantity' => 2, 'required_questions' => 1, 'marks' => 5],
+    ];
+    $this->actingAs($this->admin)->post(route('superadmin.qat-templates.store'), [
+        'qat_subject_id' => $this->subjectId, 'name' => 'Repeated short questions',
+        'minutes' => 35, 'status' => true, 'sections' => $sections,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $template = DB::table('qat_paper_templates')->where('name', 'Repeated short questions')->first();
+    expect(json_decode($template->sections, true))->toBe($sections);
+
+    $this->actingAs($this->school)->get(route('customer.qat.create', $mode))->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('templates', fn ($templates) => $templates->contains(fn ($row) => $row['id'] === $template->id && $row['sections'] === $sections)));
+    $payload = [
+        ...$this->payload, 'template_id' => $template->id, 'sections' => $sections,
+        'manual_questions' => [
+            ['id' => $this->questions[1], 'marks' => 5],
+            ['id' => $objectiveQuestion, 'marks' => 1],
+            ['id' => $third, 'marks' => 5],
+            ['id' => $this->questions[0], 'marks' => 2],
+        ],
+    ];
+    if ($mode === 'auto') {
+        $payload = [...$payload, 'mode' => 'auto', 'syllabus' => 'qat', 'months' => [4],
+            'chapter_ids' => [], 'manual_questions' => [], 'variants' => 2, 'allow_repeat' => true,
+        ];
+    }
+    $response = $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated();
+    $preview = $response->json('preview_url');
+    $this->get($preview)->assertOk()->assertInertia(fn ($page) => $page
+        ->where('paper.paper_data.use_template_order', true)
+        ->where('paper.paper_data.is_pef_pattern', true)
+        ->where('paper.total_marks', 8)
+        ->has('paper.paper_data.sections', 3)
+        ->where('paper.paper_data.sections.0.question_type_id', $this->type->id)
+        ->where('paper.paper_data.sections.1.question_type_id', $objective)
+        ->where('paper.paper_data.sections.2.question_type_id', $this->type->id)
+        ->where('paper.paper_data.sections.0.questions.0.marks', 2)
+        ->has('paper.paper_data.sections.2.questions', 2)
+        ->where('paper.paper_data.sections.2.questions.0.marks', 5)
+        ->where('paper.paper_data.sections.2.required_questions', 1)
+        ->where('paper.paper_data.sections', fn ($blocks) => $blocks->flatMap(fn ($block) => array_column($block['questions'], 'id'))->unique()->count() === 4));
+    $this->get(route('customer.qat.create', ['mode' => $mode, 'preview' => basename($preview)]))->assertOk()
+        ->assertInertia(fn ($page) => $page->where('initialSelections.sections', $sections));
+})->with(['manual', 'auto']);
+
+test('repeated QAT OR blocks keep their choices and marks independent', function () {
+    [$partner] = addQatTypeToChapter($this->chapterId, 'Translation', 603, 2);
+    $primary = $this->type->id;
+    DB::table('qat_chapter_months')->insert(['qat_chapter_id' => $this->chapterId, 'month' => 4]);
+    DB::table('qat_subjects')->where('id', $this->subjectId)->update([
+        'question_type_rules' => json_encode(['or_groups' => [['type_ids' => [$primary, $partner], 'random_pick' => false]]]),
+    ]);
+    $sections = [
+        ['question_type_id' => $primary, 'quantity' => 1, 'marks' => 2],
+        ['question_type_id' => $primary, 'quantity' => 1, 'marks' => 4],
+    ];
+    DB::table('qat_paper_templates')->where('id', $this->templateId)->update(['sections' => json_encode($sections)]);
+    $choices = [
+        ['question_type_id' => $primary, 'section_index' => 0, 'variants' => [[$primary, $partner]]],
+        ['question_type_id' => $primary, 'section_index' => 1, 'variants' => [[$primary, $partner]]],
+    ];
+    $payload = [
+        ...$this->payload, 'mode' => 'auto', 'syllabus' => 'qat', 'months' => [4], 'chapter_ids' => [],
+        'sections' => $sections, 'auto_or_choices' => $choices,
+    ];
+    $this->actingAs($this->school)->postJson(route('customer.qat.papers.store'), [
+        ...$payload, 'auto_or_choices' => [$choices[0], $choices[0]],
+    ])->assertUnprocessable()->assertJsonValidationErrors('auto_or_choices');
+    $preview = $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated()->json('preview_url');
+    $this->get($preview)->assertOk()->assertInertia(fn ($page) => $page
+        ->where('paper.total_marks', 6)
+        ->has('paper.paper_data.sections', 2)
+        ->where('paper.paper_data.sections.0.questions.0.or_questions.0.marks', 2)
+        ->where('paper.paper_data.sections.1.questions.0.or_questions.0.marks', 4)
+        ->where('paper.paper_data.generation_settings.auto_or_choices', $choices));
+});
+
 test('QAT keeps template and saved section names when no questions qualify', function () {
     [$customType, [$customQuestion]] = addQatTypeToChapter($this->chapterId, 'Custom section type', 60, 1);
     $scope = ['subject_id' => $this->subjectId, 'syllabus' => 'custom', 'chapter_ids' => [$this->chapterId]];
@@ -556,7 +645,7 @@ test('subject question type order moves OR groups together in the picker and new
         'or_pairs' => [['type_id' => $primary, 'partner_id' => $partner]],
     ];
     if ($mode === 'auto') {
-        $payload = [...$payload, 'mode' => 'auto', 'syllabus' => 'qat', 'chapter_ids' => [], 'months' => [4], 'or_pairs' => [],
+        $payload = [...$payload, 'mode' => 'auto', 'syllabus' => 'qat', 'chapter_ids' => [], 'months' => [4], 'or_pairs' => [], 'template_id' => null,
             'sections' => array_map(fn ($id) => ['question_type_id' => $id, 'quantity' => 1, 'marks' => 1], [$primary, $written, $firstObjective, $secondObjective]),
         ];
     }

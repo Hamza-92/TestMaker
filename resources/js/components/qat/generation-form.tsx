@@ -128,8 +128,20 @@ function normalizedSections(sections: QatTemplate['sections']) {
             quantity: row.quantity,
             required_questions: row.required_questions ?? row.quantity,
             marks: row.marks,
-        }))
-        .sort((a, b) => a.question_type_id - b.question_type_id);
+        }));
+}
+
+function templateFits(
+    sections: QatTemplate['sections'],
+    available: (id: number) => number,
+) {
+    const totals = new Map<number, number>();
+
+    for (const { question_type_id: id, quantity } of sections) {
+        totals.set(id, (totals.get(id) ?? 0) + quantity);
+    }
+
+    return [...totals].every(([id, quantity]) => available(id) >= quantity);
 }
 
 const MONTHS = [
@@ -641,105 +653,113 @@ export default function QatGenerationForm({
         ],
     );
     const allAutoRows = useMemo(() => {
-        const rows = new Map(
-            autoSections
-                .filter(
-                    (row) =>
-                        !currentPool?.hidden_type_ids.includes(
-                            row.question_type_id,
-                        ) || autoGroups.has(row.question_type_id),
-                )
-                .map((row) => [row.question_type_id, row]),
+        const groupAnchors = new Map(
+            [...autoGroups].flatMap(([anchor, group]) =>
+                group.type_ids.map((id) => [id, anchor] as const),
+            ),
         );
+        const preferredTypes = new Map(
+            [...autoGroups].map(([anchor, group]) => [
+                anchor,
+                group.type_ids.find((id) =>
+                    autoSections.some((row) => row.question_type_id === id),
+                ),
+            ]),
+        );
+        const rows = autoSections.flatMap((row) => {
+            const id = row.question_type_id;
+            const anchor = groupAnchors.get(id);
+
+            if (anchor !== undefined) {
+                return preferredTypes.get(anchor) === id
+                    ? [{ ...row, question_type_id: anchor }]
+                    : [];
+            }
+
+            return currentPool?.hidden_type_ids.includes(id) ? [] : [row];
+        });
+        const presentTypes = new Set(rows.map((row) => row.question_type_id));
 
         for (const type of currentPool?.types ?? []) {
-            if (!rows.has(type.id)) {
-                rows.set(type.id, {
-                    question_type_id: type.id,
+            const id = groupAnchors.get(type.id) ?? type.id;
+
+            if (!presentTypes.has(id)) {
+                rows.push({
+                    question_type_id: id,
                     quantity: 0,
                     required_questions: 0,
                     marks: type.is_objective ? 1 : 2,
                     name: type.name,
                 });
+                presentTypes.add(id);
             }
         }
 
-        for (const [anchor, { type_ids: ids }] of autoGroups) {
-            const configured = ids
-                .map((id) =>
-                    autoSections.find((row) => row.question_type_id === id),
-                )
-                .find((row) => row !== undefined);
-            const source =
-                configured ??
-                ids.map((id) => rows.get(id)).find((row) => row !== undefined);
-
-            for (const id of ids) {
-                rows.delete(id);
-            }
-
-            if (
-                source &&
-                !ids.every((id) => currentPool?.hidden_type_ids.includes(id))
-            ) {
-                rows.set(anchor, { ...source, question_type_id: anchor });
-            }
+        if (templateId === null) {
+            rows.sort(
+                (left, right) =>
+                    (typeRanks.get(left.question_type_id) ??
+                        Number.MAX_SAFE_INTEGER) -
+                    (typeRanks.get(right.question_type_id) ??
+                        Number.MAX_SAFE_INTEGER),
+            );
         }
 
-        return Array.from(rows.values())
-            .map((section) => {
-                const type = typesById.get(section.question_type_id);
-                const group = autoGroups.get(section.question_type_id);
-                const members = group?.type_ids.map((id) => {
-                    const member = typesById.get(id);
+        const seenTypes = new Set<number>();
 
-                    return {
-                        name: currentPool?.hidden_type_ids.includes(id)
-                            ? undefined
-                            : (member?.name ?? questionTypeNames[id]),
-                        total: member?.total ?? 0,
-                    };
-                });
-                const names = members?.flatMap((member) =>
-                    member.name ? [member.name] : [],
-                );
+        return rows.map((section, index) => {
+            const repeated = seenTypes.has(section.question_type_id);
+            seenTypes.add(section.question_type_id);
+            const type = typesById.get(section.question_type_id);
+            const group = autoGroups.get(section.question_type_id);
+            const members = group?.type_ids.map((id) => {
+                const member = typesById.get(id);
 
                 return {
-                    ...section,
-                    id: section.question_type_id,
-                    name:
-                        (group
-                            ? names?.join(group.random_pick ? ' / ' : ' OR ') ||
-                              'Unavailable OR group'
-                            : null) ??
-                        type?.name ??
-                        questionTypeNames[section.question_type_id] ??
-                        section.name ??
-                        'Unavailable question type',
-                    available: members?.length
-                        ? Math.max(...members.map((member) => member.total))
-                        : (type?.total ?? 0),
+                    name: currentPool?.hidden_type_ids.includes(id)
+                        ? undefined
+                        : (member?.name ?? questionTypeNames[id]),
+                    total: member?.total ?? 0,
                 };
-            })
-            .sort(
-                (left, right) =>
-                    (typeRanks.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
-                    (typeRanks.get(right.id) ?? Number.MAX_SAFE_INTEGER),
+            });
+            const names = members?.flatMap((member) =>
+                member.name ? [member.name] : [],
             );
+
+            return {
+                ...section,
+                id: repeated ? -index - 1 : section.question_type_id,
+                name:
+                    (group
+                        ? names?.join(group.random_pick ? ' / ' : ' OR ') ||
+                          'Unavailable OR group'
+                        : null) ??
+                    type?.name ??
+                    questionTypeNames[section.question_type_id] ??
+                    section.name ??
+                    'Unavailable question type',
+                available: members?.length
+                    ? Math.max(...members.map((member) => member.total))
+                    : (type?.total ?? 0),
+            };
+        });
     }, [
         autoSections,
         currentPool,
         questionTypeNames,
         autoGroups,
+        templateId,
         typeRanks,
         typesById,
     ]);
     const autoRows = useMemo(
         () =>
             allAutoRows
-                .filter((row) => !suppressedTypes.has(row.id))
+                .filter((row) => !suppressedTypes.has(row.question_type_id))
                 .map((row) => {
-                    const partnerId = partnersByPrimary.get(row.id);
+                    const partnerId = partnersByPrimary.get(
+                        row.question_type_id,
+                    );
                     const partner =
                         partnerId === undefined
                             ? null
@@ -761,22 +781,24 @@ export default function QatGenerationForm({
     const distributionPairs = useMemo(
         () =>
             activePairs.filter((pair) =>
-                activeAutoRows.some((row) => row.id === pair.type_id),
+                activeAutoRows.some(
+                    (row) => row.question_type_id === pair.type_id,
+                ),
             ),
         [activeAutoRows, activePairs],
     );
     const expandedAutoRows = useMemo(
         () => [
             ...activeAutoRows,
-            ...distributionPairs.flatMap((pair) => {
-                const row = activeAutoRows.find(
-                    (item) => item.id === pair.type_id,
-                );
+            ...activeAutoRows.flatMap((row) => {
+                const partner = partnersByPrimary.get(row.question_type_id);
 
-                return row ? [{ ...row, id: pair.partner_id }] : [];
+                return partner === undefined
+                    ? []
+                    : [{ ...row, question_type_id: partner }];
             }),
         ],
-        [activeAutoRows, distributionPairs],
+        [activeAutoRows, partnersByPrimary],
     );
     const isPefPattern =
         selectedTemplate !== null &&
@@ -787,9 +809,10 @@ export default function QatGenerationForm({
             JSON.stringify(normalizedSections(selectedTemplate.sections));
     const autoOrOptions = new Map<number, AutoOrOption>();
     const selectedOrChoices = new Map<number, number[][]>();
+    const autoOrDemand = new Map<number, number[]>();
 
     for (const row of autoRows) {
-        const group = autoGroups.get(row.id);
+        const group = autoGroups.get(row.question_type_id);
 
         if (!group) {
             continue;
@@ -798,8 +821,12 @@ export default function QatGenerationForm({
         const quantity = Math.max(row.quantity, 1);
         const capacities = new Map(
             group.type_ids.map((id) => {
+                const demand = autoOrDemand.get(id) ?? [];
+                const reserved = allowRepeat
+                    ? Math.max(0, ...demand)
+                    : demand.reduce((sum, count) => sum + count, 0);
                 const capacity = Math.floor(
-                    (typesById.get(id)?.total ?? 0) / quantity,
+                    ((typesById.get(id)?.total ?? 0) - reserved) / quantity,
                 );
 
                 return [id, allowRepeat && capacity > 0 ? variants : capacity];
@@ -808,7 +835,12 @@ export default function QatGenerationForm({
         const retained =
             questionScopeKey === initialOrScope
                 ? restoredOrChoices.find(
-                      (choice) => choice.question_type_id === row.id,
+                      (choice) =>
+                          choice.question_type_id === row.question_type_id &&
+                          (choice.section_index === undefined
+                              ? row.id === row.question_type_id
+                              : activeAutoRows[choice.section_index]?.id ===
+                                row.id),
                   )?.variants
                 : undefined;
         const defaults =
@@ -856,6 +888,19 @@ export default function QatGenerationForm({
             single === null ? defaultLabel : `${names([single])} only`;
 
         selectedOrChoices.set(row.id, choices);
+
+        if (row.quantity > 0) {
+            choices.forEach((types, variant) => {
+                for (const type of types) {
+                    const demand =
+                        autoOrDemand.get(type) ??
+                        Array<number>(variants).fill(0);
+                    demand[variant] = (demand[variant] ?? 0) + row.quantity;
+                    autoOrDemand.set(type, demand);
+                }
+            });
+        }
+
         autoOrOptions.set(row.id, {
             typeId: row.id,
             typeName: row.name,
@@ -893,14 +938,35 @@ export default function QatGenerationForm({
                 row.marks <= 20,
         ) &&
         activeAutoRows.reduce((sum, row) => sum + row.quantity, 0) <= 100;
+    const demandByVariant = Array.from({ length: variants }, (_, variant) => {
+        const demand = new Map<number, number>();
+
+        for (const row of expandedAutoRows) {
+            const choices = selectedOrChoices.get(row.id);
+            const types =
+                choices?.[variant] ?? (choices ? [] : [row.question_type_id]);
+
+            for (const type of types) {
+                demand.set(type, (demand.get(type) ?? 0) + row.quantity);
+            }
+        }
+
+        return demand;
+    });
     const variantsHaveEnoughQuestions =
         activeAutoRows.length > 0 &&
-        activeAutoRows.every((row) => {
-            const choices = selectedOrChoices.get(row.id);
+        activeAutoRows.every(
+            (row) =>
+                (selectedOrChoices.get(row.id)?.length ?? variants) ===
+                variants,
+        ) &&
+        [...typesById].every(([id, type]) => {
+            const demand = demandByVariant.map((counts) => counts.get(id) ?? 0);
+            const total = allowRepeat
+                ? Math.max(...demand)
+                : demand.reduce((sum, count) => sum + count, 0);
 
-            return choices
-                ? choices.length === variants
-                : row.available >= row.quantity * (allowRepeat ? 1 : variants);
+            return type.total >= total;
         });
     const choicesByType = new Map<number, ManualChoice[]>();
 
@@ -1015,7 +1081,9 @@ export default function QatGenerationForm({
 
             for (const row of expandedAutoRows) {
                 const candidates = pool.questions.data.filter(
-                    (question) => question.question_type_id === row.id,
+                    (question) =>
+                        question.question_type_id === row.question_type_id &&
+                        !next[question.id],
                 );
 
                 if (candidates.length < row.quantity) {
@@ -1024,6 +1092,11 @@ export default function QatGenerationForm({
 
                 const existing = candidates
                     .filter((question) => current[question.id])
+                    .sort(
+                        (a, b) =>
+                            Number(current[b.id].marks === row.marks) -
+                            Number(current[a.id].marks === row.marks),
+                    )
                     .slice(0, row.quantity);
                 const remaining = candidates.filter(
                     (question) =>
@@ -1187,15 +1260,15 @@ export default function QatGenerationForm({
     ) {
         setTemplateRevision((revision) => revision + 1);
         const rows = allAutoRows.map((row) => ({
-            question_type_id: row.id,
+            question_type_id: row.question_type_id,
             quantity: row.quantity,
             required_questions: row.required_questions,
             marks: row.marks,
             name: row.name,
         }));
         setAutoSections(
-            rows.map((row) => {
-                if (row.question_type_id !== id) {
+            rows.map((row, index) => {
+                if (allAutoRows[index].id !== id) {
                     return row;
                 }
 
@@ -1304,6 +1377,31 @@ export default function QatGenerationForm({
         );
     }
 
+    const remainingManual = [...selectedManual];
+    const matchesManualDistribution =
+        !manualTemplate ||
+        expandedAutoRows.every((row) => {
+            let count = 0;
+
+            for (
+                let index = 0;
+                index < remainingManual.length && count < row.quantity;
+            ) {
+                const item = remainingManual[index];
+
+                if (
+                    item.question.question_type_id === row.question_type_id &&
+                    Math.abs(item.marks - row.marks) <= 0.00001
+                ) {
+                    remainingManual.splice(index, 1);
+                    count++;
+                } else {
+                    index++;
+                }
+            }
+
+            return count === row.quantity;
+        });
     const canGenerate =
         !trial?.locked &&
         variants <= maxVariants &&
@@ -1326,21 +1424,7 @@ export default function QatGenerationForm({
             (templateHasEnoughQuestions && variantsHaveEnoughQuestions)) &&
         (usesDistribution || !manualPairError) &&
         (!manualTemplate ||
-            (selectedManual.length ===
-                expandedAutoRows.reduce((sum, row) => sum + row.quantity, 0) &&
-                expandedAutoRows.every((row) => {
-                    const items = selectedManual.filter(
-                        (item) => item.question.question_type_id === row.id,
-                    );
-
-                    return (
-                        items.length === row.quantity &&
-                        items.every(
-                            (item) =>
-                                Math.abs(item.marks - row.marks) < 0.00001,
-                        )
-                    );
-                }))) &&
+            (matchesManualDistribution && remainingManual.length === 0)) &&
         name.trim().length > 0 &&
         paperMinutes >= 10 &&
         paperMinutes <= 240;
@@ -1380,13 +1464,22 @@ export default function QatGenerationForm({
                         : activePairs.filter((pair) =>
                               choicesByType.has(pair.type_id),
                           ),
-                    auto_or_choices: activeAutoRows.flatMap((row) => {
-                        const choices = selectedOrChoices.get(row.id);
+                    auto_or_choices: activeAutoRows.flatMap(
+                        (row, section_index) => {
+                            const choices = selectedOrChoices.get(row.id);
 
-                        return choices
-                            ? [{ question_type_id: row.id, variants: choices }]
-                            : [];
-                    }),
+                            return choices
+                                ? [
+                                      {
+                                          question_type_id:
+                                              row.question_type_id,
+                                          section_index,
+                                          variants: choices,
+                                      },
+                                  ]
+                                : [];
+                        },
+                    ),
                     sections: usesDistribution
                         ? normalizedSections(activeAutoRows)
                         : [],
@@ -1618,30 +1711,21 @@ export default function QatGenerationForm({
                     name: template.name,
                     category: template.category,
                     minutes: template.minutes,
-                    ready: template.sections.every(
-                        (section) =>
-                            (typesById.get(section.question_type_id)?.total ??
-                                0) >= section.quantity,
+                    ready: templateFits(
+                        template.sections,
+                        (id) => typesById.get(id)?.total ?? 0,
                     ),
-                    rows: template.sections
-                        .map((section) => ({
-                            id: section.question_type_id,
-                            name:
-                                typesById.get(section.question_type_id)?.name ??
-                                questionTypeNames[section.question_type_id] ??
-                                'Unavailable question type',
-                            total: section.quantity,
-                            required:
-                                section.required_questions ?? section.quantity,
-                            marks: section.marks,
-                        }))
-                        .sort(
-                            (left, right) =>
-                                (typeRanks.get(left.id) ??
-                                    Number.MAX_SAFE_INTEGER) -
-                                (typeRanks.get(right.id) ??
-                                    Number.MAX_SAFE_INTEGER),
-                        ),
+                    rows: template.sections.map((section, index) => ({
+                        id: index,
+                        name:
+                            typesById.get(section.question_type_id)?.name ??
+                            questionTypeNames[section.question_type_id] ??
+                            'Unavailable question type',
+                        total: section.quantity,
+                        required:
+                            section.required_questions ?? section.quantity,
+                        marks: section.marks,
+                    })),
                 })),
                 onSelect: (id) => {
                     const template = availableTemplates.find(
@@ -1964,29 +2048,19 @@ export default function QatGenerationForm({
                                             {availableTemplates.map(
                                                 (template) => {
                                                     const rows =
-                                                        template.sections
-                                                            .map((section) => ({
+                                                        template.sections.map(
+                                                            (section) => ({
                                                                 ...section,
                                                                 type: typesById.get(
                                                                     section.question_type_id,
                                                                 ),
-                                                            }))
-                                                            .sort(
-                                                                (left, right) =>
-                                                                    (typeRanks.get(
-                                                                        left.question_type_id,
-                                                                    ) ??
-                                                                        Number.MAX_SAFE_INTEGER) -
-                                                                    (typeRanks.get(
-                                                                        right.question_type_id,
-                                                                    ) ??
-                                                                        Number.MAX_SAFE_INTEGER),
-                                                            );
-                                                    const ready = rows.every(
-                                                        (row) =>
-                                                            (row.type?.total ??
-                                                                0) >=
-                                                            row.quantity,
+                                                            }),
+                                                        );
+                                                    const ready = templateFits(
+                                                        template.sections,
+                                                        (id) =>
+                                                            typesById.get(id)
+                                                                ?.total ?? 0,
                                                     );
 
                                                     return (
@@ -2055,10 +2129,13 @@ export default function QatGenerationForm({
                                                             </div>
                                                             <div className="mt-3 space-y-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-700">
                                                                 {rows.map(
-                                                                    (row) => (
+                                                                    (
+                                                                        row,
+                                                                        index,
+                                                                    ) => (
                                                                         <div
                                                                             key={
-                                                                                row.question_type_id
+                                                                                index
                                                                             }
                                                                             className="flex justify-between gap-2"
                                                                         >

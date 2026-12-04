@@ -480,7 +480,7 @@ test('QAT paper generation uses only selected monthly chapters and saves a print
     ]);
     $orderedAutoPaper = QatPaper::query()->where('name', 'Ordered auto QAT template')->sole();
     expect(collect($orderedAutoPaper->paper_data['sections'])->pluck('question_type_id')->all())
-        ->toBe([$firstObjective->id, $type->id, $subjective->id]);
+        ->toBe([$subjective->id, $type->id, $firstObjective->id]);
     DB::table('qat_paper_templates')->where('id', $templateId)->update(['status' => false]);
     $this->actingAs($school)->postJson(route('customer.qat.papers.store'), [
         'name' => 'Inactive template', 'mode' => 'auto', 'class_ids' => [$classId],

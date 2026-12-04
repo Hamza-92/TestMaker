@@ -20,8 +20,9 @@ final class QatQuestionTypeRules
 
     public const AUTO_CHOICE_RULES = [
         'auto_or_choices' => ['sometimes', 'array', 'list', 'max:20'],
-        'auto_or_choices.*' => ['array:question_type_id,variants'],
-        'auto_or_choices.*.question_type_id' => ['required', 'integer', 'distinct'],
+        'auto_or_choices.*' => ['array:question_type_id,section_index,variants'],
+        'auto_or_choices.*.question_type_id' => ['required', 'integer'],
+        'auto_or_choices.*.section_index' => ['sometimes', 'required', 'integer', 'between:0,19'],
         'auto_or_choices.*.variants' => ['required', 'array', 'list', 'between:1,2'],
         'auto_or_choices.*.variants.*' => ['required', 'array', 'list', 'min:1'],
         'auto_or_choices.*.variants.*.*' => ['required', 'integer'],
@@ -129,25 +130,27 @@ final class QatQuestionTypeRules
 
     public function autoDistribution(Collection $sections, array $groups): Collection
     {
+        $present = $sections->pluck('question_type_id')->map(fn ($id) => (int) $id)->all();
         $anchors = [];
+        $alternatives = [];
         foreach ($groups as $group) {
             $ids = $group['type_ids'];
-            $anchor = $ids[0];
+            $primary = array_values(array_intersect($ids, $present))[0] ?? null;
             foreach ($ids as $id) {
-                $anchors[$id] = $anchor;
-                if (! $sections->has($anchor) && $sections->has($id)) {
-                    $sections->put($anchor, [...$sections->get($id), 'question_type_id' => $anchor]);
-                }
+                $anchors[$id] = $ids[0];
+                $alternatives[$id] = $id !== $primary;
             }
         }
 
-        return $sections->reject(fn ($row, $id) => isset($anchors[$id]) && $anchors[$id] !== (int) $id);
+        return $sections->reject(fn ($row) => $alternatives[$row['question_type_id']] ?? false)
+            ->map(fn ($row) => [...$row, 'question_type_id' => $anchors[$row['question_type_id']] ?? $row['question_type_id']])
+            ->values();
     }
 
     public function templateSections(array $sections, bool $automatic): array
     {
         return $automatic
-            ? $this->autoDistribution(collect($sections)->keyBy('question_type_id'), $this->groups)->values()->all()
+            ? $this->autoDistribution(collect($sections), $this->groups)->all()
             : $sections;
     }
 
@@ -168,7 +171,9 @@ final class QatQuestionTypeRules
         foreach ($choices as $choice) {
             $anchor = (int) $choice['question_type_id'];
             $members = $groups->get($anchor)['type_ids'] ?? [];
-            if ($members === [] || ! $distribution->has($anchor) || count($choice['variants']) !== $variants) {
+            $block = $choice['section_index'] ?? $distribution->search(fn ($row) => (int) $row['question_type_id'] === $anchor);
+            if ($members === [] || $block === false || (int) ($distribution[$block]['question_type_id'] ?? 0) !== $anchor
+                || isset($selected[$block]) || count($choice['variants']) !== $variants) {
                 throw ValidationException::withMessages([
                     'auto_or_choices' => 'Refresh the OR choices for the current question distribution and paper variants.',
                 ]);
@@ -181,7 +186,7 @@ final class QatQuestionTypeRules
                         'auto_or_choices' => 'Choose distinct question types from the configured OR group.',
                     ]);
                 }
-                $selected[$anchor][$index] = $ids;
+                $selected[$block][$index] = $ids;
             }
         }
 

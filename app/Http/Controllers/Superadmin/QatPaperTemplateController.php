@@ -101,8 +101,8 @@ class QatPaperTemplateController extends Controller
             'category' => ['nullable', 'string', 'max:80'],
             'minutes' => ['required', 'integer', 'between:10,240'],
             'status' => ['required', 'boolean'],
-            'sections' => ['required', 'array', 'min:1', 'max:20'],
-            'sections.*.question_type_id' => ['required', 'integer', 'distinct'],
+            'sections' => ['required', 'array', 'list', 'min:1', 'max:20'],
+            'sections.*.question_type_id' => ['required', 'integer'],
             'sections.*.quantity' => ['required', 'integer', 'between:1,100'],
             'sections.*.required_questions' => ['sometimes', 'required', 'integer', 'between:1,100'],
             'sections.*.marks' => ['required', 'numeric', 'between:0.5,20'],
@@ -126,7 +126,7 @@ class QatPaperTemplateController extends Controller
         if (collect($data['sections'])->sum('quantity') > 100) {
             throw ValidationException::withMessages(['sections' => 'A template can contain at most 100 questions.']);
         }
-        $typeIds = collect($data['sections'])->pluck('question_type_id')->map(fn ($id) => (int) $id);
+        $typeIds = collect($data['sections'])->pluck('question_type_id')->map(fn ($id) => (int) $id)->unique();
         $available = DB::table('qat_questions as question')
             ->join('qat_chapters as chapter', 'chapter.id', '=', 'question.qat_chapter_id')
             ->join('question_types as type', 'type.id', '=', 'question.question_type_id')

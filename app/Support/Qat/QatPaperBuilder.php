@@ -127,32 +127,44 @@ final class QatPaperBuilder
 
     public function pairSections(array $sections, array $pairs, ?array $typeRanks = null): array
     {
-        $sections = collect($sections)->keyBy('question_type_id');
+        $byType = collect($sections)->groupBy('question_type_id', preserveKeys: true);
         foreach ($pairs as ['type_id' => $type, 'partner_id' => $partner]) {
-            $primary = $sections->get($type);
-            $alternative = $sections->get($partner);
-            if (! $primary || ! $alternative || count($primary['questions']) !== count($alternative['questions'])) {
+            $primaryKeys = $byType->get($type, collect())->keys();
+            $partnerKeys = $byType->get($partner, collect())->keys();
+            if ($primaryKeys->isEmpty() || $primaryKeys->count() !== $partnerKeys->count()) {
                 throw ValidationException::withMessages(['or_pairs' => 'Select the same number of questions from both types in each OR pair.']);
             }
-
-            [$primary, $alternative] = $this->orderOrChoices([$primary, $alternative], $typeRanks);
-            $primary['question_type_id'] = $type;
-
-            foreach ($primary['questions'] as $index => &$question) {
-                $other = $alternative['questions'][$index];
-                if (abs($question['marks'] - $other['marks']) > 0.00001) {
-                    throw ValidationException::withMessages(['or_pairs' => 'Both alternatives in an OR pair must carry the same marks.']);
-                }
-
-                $question['or_question'] = $other;
+            foreach ($primaryKeys as $index => $key) {
+                $partnerKey = $partnerKeys[$index];
+                $sections[$key] = $this->pairSection($sections[$key], $sections[$partnerKey], $type, $typeRanks);
+                unset($sections[$partnerKey]);
             }
-            unset($question);
-            $primary['or_heading_en'] = $alternative['heading_en'] ?? $alternative['title'];
-            $primary['or_heading_ur'] = $alternative['heading_ur'] ?? null;
-            $sections->put($type, $primary)->forget($partner);
         }
 
-        return $sections->values()->all();
+        return array_values($sections);
+    }
+
+    private function pairSection(array $primary, array $alternative, int $type, ?array $typeRanks): array
+    {
+        if (count($primary['questions']) !== count($alternative['questions'])) {
+            throw ValidationException::withMessages(['or_pairs' => 'Select the same number of questions from both types in each OR pair.']);
+        }
+
+        [$primary, $alternative] = $this->orderOrChoices([$primary, $alternative], $typeRanks);
+        $primary['question_type_id'] = $type;
+        foreach ($primary['questions'] as $index => &$question) {
+            $other = $alternative['questions'][$index];
+            if (abs($question['marks'] - $other['marks']) > 0.00001) {
+                throw ValidationException::withMessages(['or_pairs' => 'Both alternatives in an OR pair must carry the same marks.']);
+            }
+
+            $question['or_question'] = $other;
+        }
+        unset($question);
+        $primary['or_heading_en'] = $alternative['heading_en'] ?? $alternative['title'];
+        $primary['or_heading_ur'] = $alternative['heading_ur'] ?? null;
+
+        return $primary;
     }
 
     public function orGroupSection(int $anchor, array $choices, ?array $typeRanks = null): array

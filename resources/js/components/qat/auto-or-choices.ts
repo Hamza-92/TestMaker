@@ -5,6 +5,7 @@ export type AutoOrGroup = {
 
 export type AutoOrChoice = {
     question_type_id: number;
+    section_index?: number;
     variants: number[][];
 };
 

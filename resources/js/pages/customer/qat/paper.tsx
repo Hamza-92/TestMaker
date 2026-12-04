@@ -99,6 +99,7 @@ type PaperSection = {
 };
 
 type PaperSectionGroup = {
+    objective?: boolean;
     label_en?: string | null;
     label_ur?: string | null;
     sections: PaperSection[];
@@ -135,6 +136,7 @@ type QatPaperView = {
             chapter_number: number | null;
         }[];
         sections: PaperSection[];
+        use_template_order?: boolean;
         answer_lines?: QatAnswerLineSettings;
         section_layout?: PaperSectionLayout | null;
     };
@@ -291,6 +293,43 @@ function groupSubjectiveSections(
 
     if (unassigned.size > 0) {
         groups.push({ sections: [...unassigned] });
+    }
+
+    return groups;
+}
+
+function templateSectionGroups(
+    sections: { section: PaperSection; objective: boolean }[],
+    layout?: PaperSectionLayout | null,
+): PaperSectionGroup[] {
+    const groups: PaperSectionGroup[] = [];
+    let previousGroup: number | undefined;
+
+    for (const { section, objective } of sections) {
+        const groupIndex = objective
+            ? -2
+            : layout?.groups.findIndex((group) =>
+                  group.question_type_ids.includes(section.question_type_id),
+              );
+        const previous = groups.at(-1);
+
+        if (
+            previous &&
+            groupIndex !== undefined &&
+            groupIndex === previousGroup
+        ) {
+            previous.sections.push(section);
+        } else {
+            const labels = objective
+                ? {
+                      label_en: layout?.objective_label_en,
+                      label_ur: layout?.objective_label_ur,
+                  }
+                : layout?.groups[groupIndex ?? -1];
+            groups.push({ ...labels, objective, sections: [section] });
+        }
+
+        previousGroup = groupIndex;
     }
 
     return groups;
@@ -771,43 +810,62 @@ export default function QatPaper({
     const urduPaper = medium === 'Urdu';
     const variantLabel = `Paper ${paper.paper_data.variant ?? String.fromCharCode(65 + activeVariant)}`;
     const schoolLogoUrl = storageAssetUrl(schoolDetails.logo);
-    const objectiveSections = paper.paper_data.sections
-        .map((section) => ({
-            ...section,
-            questions: section.questions.filter(
-                (question) => question.is_objective,
-            ),
-        }))
-        .filter((section) => section.questions.length > 0);
-    const subjectiveSections = paper.paper_data.sections
-        .map((section) => ({
-            ...section,
-            questions: section.questions.filter(
-                (question) => !question.is_objective,
-            ),
-        }))
-        .filter((section) => section.questions.length > 0);
+    const orderedSections = paper.paper_data.sections.flatMap((section) =>
+        [true, false].flatMap((objective) => {
+            const questions = section.questions.filter(
+                (question) => Boolean(question.is_objective) === objective,
+            );
+
+            return questions.length
+                ? [{ section: { ...section, questions }, objective }]
+                : [];
+        }),
+    );
+    const objectiveSections = orderedSections
+        .filter(({ objective }) => objective)
+        .map(({ section }) => section);
+    const subjectiveSections = orderedSections
+        .filter(({ objective }) => !objective)
+        .map(({ section }) => section);
     const objectiveQuestions = objectiveSections.flatMap(
         (section) => section.questions,
     );
-    const objectiveNumbersBySection =
-        objectiveQuestionNumbers(objectiveSections);
+    const objectiveNumbersBySection = new Map(
+        objectiveQuestionNumbers(objectiveSections).map((numbers, index) => [
+            objectiveSections[index],
+            numbers,
+        ]),
+    );
     const sectionLayout = paper.paper_data.section_layout;
     const answerLineSettings = paper.paper_data.answer_lines;
-    const showObjectiveHeading =
-        objectiveQuestions.length > 0 &&
-        sectionLayout?.show_objective_section !== false;
-    const subjectiveGroups = groupSubjectiveSections(
-        subjectiveSections,
-        sectionLayout,
-    );
-    const subjectiveTypeNumbers = new Map(
-        subjectiveGroups
+    const sectionGroups = paper.paper_data.use_template_order
+        ? templateSectionGroups(orderedSections, sectionLayout)
+        : [
+              ...(objectiveSections.length
+                  ? [
+                        {
+                            objective: true,
+                            label_en: sectionLayout?.objective_label_en,
+                            label_ur: sectionLayout?.objective_label_ur,
+                            sections: objectiveSections,
+                        },
+                    ]
+                  : []),
+              ...groupSubjectiveSections(subjectiveSections, sectionLayout),
+          ];
+    const typeNumbers = new Map(
+        sectionGroups
             .flatMap(({ sections }) => sections)
-            .map((section, index) => [
-                section,
-                objectiveSections.length + index + 1,
-            ]),
+            .map((section, index) => [section, index + 1]),
+    );
+    const sectionNumbers = new Map(
+        sectionGroups
+            .filter(
+                (group) =>
+                    !group.objective ||
+                    sectionLayout?.show_objective_section !== false,
+            )
+            .map((group, index) => [group, index + 1]),
     );
     const hasObjectiveOptions =
         objectiveQuestions.length > 0 ||
@@ -1291,75 +1349,41 @@ export default function QatPaper({
                                 </table>
                             </header>
                             <div className="mt-3 space-y-3">
-                                {objectiveQuestions.length > 0 && (
-                                    <section>
-                                        {showObjectiveHeading && (
+                                {sectionGroups.map((group) => (
+                                    <section
+                                        key={typeNumbers.get(group.sections[0])}
+                                    >
+                                        {sectionNumbers.has(group) && (
                                             <QatSectionHeading
-                                                number={1}
                                                 medium={medium}
-                                                labelEnglish={
-                                                    sectionLayout?.objective_label_en
+                                                number={
+                                                    sectionNumbers.get(group)!
                                                 }
-                                                labelUrdu={
-                                                    sectionLayout?.objective_label_ur
-                                                }
+                                                labelEnglish={group.label_en}
+                                                labelUrdu={group.label_ur}
                                             />
                                         )}
-                                        <div className="mt-2 space-y-4">
-                                            {objectiveSections.map(
-                                                (section, sectionIndex) => (
-                                                    <QatPaperType
-                                                        key={`${section.question_type_id}-${sectionIndex}`}
-                                                        section={section}
-                                                        typeNumber={
-                                                            sectionIndex + 1
-                                                        }
-                                                        objectiveNumbers={
-                                                            objectiveNumbersBySection[
-                                                                sectionIndex
-                                                            ]
-                                                        }
-                                                        showAnswers={
-                                                            showAnswers
-                                                        }
-                                                        objectiveSettings={
-                                                            objectiveSettings
-                                                        }
-                                                        medium={medium}
-                                                        answerLineSettings={
-                                                            answerLineSettings
-                                                        }
-                                                    />
-                                                ),
-                                            )}
-                                        </div>
-                                    </section>
-                                )}
-                                {subjectiveGroups.map((group, index) => (
-                                    <section
-                                        key={group.sections[0].question_type_id}
-                                    >
-                                        <QatSectionHeading
-                                            medium={medium}
-                                            number={
-                                                index +
-                                                (showObjectiveHeading ? 2 : 1)
+                                        <div
+                                            className={
+                                                group.objective
+                                                    ? 'mt-2 space-y-4'
+                                                    : 'space-y-3'
                                             }
-                                            labelEnglish={group.label_en}
-                                            labelUrdu={group.label_ur}
-                                        />
-                                        <div className="space-y-3">
+                                        >
                                             {group.sections.map((section) => (
                                                 <QatPaperType
-                                                    key={
-                                                        section.question_type_id
-                                                    }
+                                                    key={typeNumbers.get(
+                                                        section,
+                                                    )}
                                                     section={section}
                                                     typeNumber={
-                                                        subjectiveTypeNumbers.get(
+                                                        typeNumbers.get(
                                                             section,
                                                         )!
                                                     }
+                                                    objectiveNumbers={objectiveNumbersBySection.get(
+                                                        section,
+                                                    )}
                                                     showAnswers={showAnswers}
                                                     objectiveSettings={
                                                         objectiveSettings

@@ -1,5 +1,5 @@
 import { Head, useForm } from '@inertiajs/react';
-import { Trash2Icon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, Card, Modal, PageHeader } from '@/components/tm';
@@ -119,6 +119,13 @@ export default function QatTemplates({
         setOpen(true);
     }
 
+    function moveSection(index: number, offset: number) {
+        const sections = [...data.sections];
+        const [section] = sections.splice(index, 1);
+        sections.splice(index + offset, 0, section);
+        setData('sections', sections);
+    }
+
     function updateSection(index: number, change: Partial<Section>) {
         setData(
             'sections',
@@ -210,7 +217,7 @@ export default function QatTemplates({
                                         </span>
                                     </td>
                                     <td className={tdClass}>
-                                        {item.sections.length} types ·{' '}
+                                        {item.sections.length} blocks ·{' '}
                                         {item.sections.reduce(
                                             (sum, row) => sum + row.quantity,
                                             0,
@@ -425,24 +432,17 @@ export default function QatTemplates({
                                 type="button"
                                 size="sm"
                                 disabled={
-                                    !availableTypes.some(
-                                        (type) =>
-                                            !data.sections.some(
-                                                (row) =>
-                                                    row.question_type_id ===
-                                                    type.id,
-                                            ),
-                                    )
+                                    !availableTypes.length ||
+                                    data.sections.length >= 20
                                 }
                                 onClick={() => {
-                                    const next = availableTypes.find(
-                                        (type) =>
-                                            !data.sections.some(
-                                                (row) =>
-                                                    row.question_type_id ===
-                                                    type.id,
-                                            ),
-                                    );
+                                    const next =
+                                        availableTypes.find(
+                                            (type) =>
+                                                type.id ===
+                                                data.sections.at(-1)
+                                                    ?.question_type_id,
+                                        ) ?? availableTypes[0];
 
                                     if (next) {
                                         setData('sections', [
@@ -465,10 +465,10 @@ export default function QatTemplates({
                         {data.sections.map((section, index) => (
                             <div
                                 key={index}
-                                className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700 sm:grid-cols-[minmax(0,1fr)_100px_100px_100px_36px] sm:items-end"
+                                className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700 sm:grid-cols-[minmax(0,1fr)_80px_80px_80px_auto] sm:items-end"
                             >
                                 <label className="col-span-2 min-w-0 text-xs text-slate-500 sm:col-span-1">
-                                    Question type
+                                    Block {index + 1} question type
                                     <select
                                         className={selectClass}
                                         value={section.question_type_id}
@@ -484,12 +484,6 @@ export default function QatTemplates({
                                             <option
                                                 key={type.id}
                                                 value={type.id}
-                                                disabled={data.sections.some(
-                                                    (row, position) =>
-                                                        position !== index &&
-                                                        row.question_type_id ===
-                                                            type.id,
-                                                )}
                                             >
                                                 {type.name}
                                             </option>
@@ -551,25 +545,48 @@ export default function QatTemplates({
                                         }
                                     />
                                 </label>
-                                <Button
-                                    type="button"
-                                    size="icon-sm"
-                                    variant="ghost"
-                                    className="self-end justify-self-end"
-                                    aria-label={`Remove section ${index + 1}`}
-                                    title="Remove section"
-                                    onClick={() =>
-                                        setData(
-                                            'sections',
-                                            data.sections.filter(
-                                                (_, position) =>
-                                                    position !== index,
-                                            ),
-                                        )
-                                    }
-                                >
-                                    <Trash2Icon aria-hidden="true" />
-                                </Button>
+                                <div className="flex justify-end">
+                                    <Button
+                                        type="button"
+                                        size="icon-sm"
+                                        variant="ghost"
+                                        disabled={index === 0}
+                                        aria-label={`Move block ${index + 1} up`}
+                                        onClick={() => moveSection(index, -1)}
+                                    >
+                                        <ArrowUpIcon aria-hidden="true" />
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="icon-sm"
+                                        variant="ghost"
+                                        disabled={
+                                            index === data.sections.length - 1
+                                        }
+                                        aria-label={`Move block ${index + 1} down`}
+                                        onClick={() => moveSection(index, 1)}
+                                    >
+                                        <ArrowDownIcon aria-hidden="true" />
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="icon-sm"
+                                        variant="ghost"
+                                        aria-label={`Remove section ${index + 1}`}
+                                        title="Remove section"
+                                        onClick={() =>
+                                            setData(
+                                                'sections',
+                                                data.sections.filter(
+                                                    (_, position) =>
+                                                        position !== index,
+                                                ),
+                                            )
+                                        }
+                                    >
+                                        <Trash2Icon aria-hidden="true" />
+                                    </Button>
+                                </div>
                             </div>
                         ))}
                         {!availableTypes.length && data.qat_subject_id > 0 && (
