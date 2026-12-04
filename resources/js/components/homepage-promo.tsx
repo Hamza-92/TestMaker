@@ -16,16 +16,16 @@ export default function HomepagePromo() {
                 <DialogOverlay className="z-[80] bg-black/60" />
                 <Content
                     aria-describedby={undefined}
-                    className="fixed left-1/2 top-1/2 z-[80] w-[calc(100%-2rem)] max-w-[1100px] -translate-x-1/2 -translate-y-1/2 outline-none"
+                    className="fixed left-1/2 top-1/2 z-[80] w-[calc(100%-2rem)] max-w-[min(1100px,calc((100dvh-2rem)*1566/1005))] -translate-x-1/2 -translate-y-1/2 outline-none"
                 >
                     <DialogTitle className="sr-only">
                         Homepage promotion
                     </DialogTitle>
                     <img
-                        src="/images/homepage/homepage-promo.webp"
-                        alt="EDUMS institute management system demo with up to 20% off, and TestMaker’s PEF QAT paper generator for classes 3–7."
-                        width={1600}
-                        height={600}
+                        src="/images/homepage/pef-qat-promo.jpeg"
+                        alt="TestMaker PEF QAT Paper Generator for partner schools, classes 3–7. Generate print-ready papers in three steps. For a demo, call 0309-4688484."
+                        width={1566}
+                        height={1005}
                         className="block h-auto max-h-[calc(100dvh-2rem)] w-full rounded-xl object-contain shadow-2xl"
                     />
                     <DialogClose
