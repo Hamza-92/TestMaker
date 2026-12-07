@@ -197,6 +197,7 @@ interface ClassSubject {
     objective_layout?: 'standard' | 'federal-row' | 'pecta-single-line' | null;
     objective_bubbles?: boolean | number | null;
     federal_single_question_type_ids?: number[] | null;
+    federal_optional_or_question_type_ids?: number[] | null;
     is_arabic: boolean;
 }
 
@@ -831,6 +832,7 @@ function usesFederalQuestionCell(
         section.category === 'Subjective Questions' &&
         !section.multipart &&
         (section.federalSingleQuestion === true ||
+            section.federalOrFallback === true ||
             (Boolean(section.orGroupId && section.orRole) &&
                 paper.sections.some(
                     (candidate) =>
@@ -1851,11 +1853,21 @@ function federalizeGeneratedSections(
     questionPools: Record<number, ManualQuestion[]>,
     nextSectionId: (prefix?: string) => string,
     nextQuestionId: (prefix?: string) => string,
-    chapterNumberInputs: Record<string, string> = {},
-    singleQuestionTypeIds: number[] = [],
+    {
+        chapterNumbersBySection = {},
+        singleQuestionTypeIds = [],
+        optionalOrQuestionTypeIds = [],
+        usedQuestionIds = [],
+    }: {
+        chapterNumbersBySection?: Record<string, number[]>;
+        singleQuestionTypeIds?: number[] | null;
+        optionalOrQuestionTypeIds?: number[] | null;
+        usedQuestionIds?: Iterable<number>;
+    } = {},
 ): { sections: GeneratedPaperSection[]; error: string | null } {
-    const reservedQuestionIds = new Set(
-        sections.flatMap((section) =>
+    const reservedQuestionIds = new Set([
+        ...usedQuestionIds,
+        ...sections.flatMap((section) =>
             [
                 ...section.questions,
                 ...(section.multipart?.rows.flatMap((row) =>
@@ -1865,7 +1877,7 @@ function federalizeGeneratedSections(
                 .map((question) => question.sourceQuestionId)
                 .filter((id): id is number => id !== null),
         ),
-    );
+    ]);
     const federalSections: GeneratedPaperSection[] = [];
     const balanceState = createBalancedQuestionSelectionState();
     const questionsById = new Map(
@@ -1903,7 +1915,7 @@ function federalizeGeneratedSections(
             continue;
         }
 
-        if (singleQuestionTypeIds.includes(section.questionTypeId)) {
+        if (singleQuestionTypeIds?.includes(section.questionTypeId)) {
             federalSections.push({ ...section, federalSingleQuestion: true });
             continue;
         }
@@ -1914,24 +1926,39 @@ function federalizeGeneratedSections(
                     !reservedQuestionIds.has(question.id) &&
                     questionMatchesChapterNumbers(
                         question,
-                        parseChapterNumbers(chapterNumberInputs[section.id]),
+                        chapterNumbersBySection[section.id] ?? [],
                     ),
             ),
             section.questions.length,
             balanceState,
         );
 
-        if (candidates.length < section.questions.length) {
+        const missingAlternatives =
+            section.questions.length - candidates.length;
+
+        if (
+            missingAlternatives > 0 &&
+            !optionalOrQuestionTypeIds?.includes(section.questionTypeId)
+        ) {
             return {
                 sections,
-                error: `Federal Board layout needs ${section.questions.length} more unused questions for ${plainQuestionText(section.title)}.`,
+                error: `Federal Board layout needs ${missingAlternatives} more unused questions for ${plainQuestionText(section.title)}.`,
             };
+        }
+
+        if (candidates.length === 0) {
+            federalSections.push({
+                ...section,
+                federalOrFallback: missingAlternatives > 0,
+            });
+            continue;
         }
 
         candidates.forEach((question) => reservedQuestionIds.add(question.id));
         const groupId = nextSectionId('federal_or');
         const primary: GeneratedPaperSection = {
             ...section,
+            federalOrFallback: missingAlternatives > 0 || undefined,
             federalAutoOr: true,
             orGroupId: groupId,
             orPairingId: null,
@@ -3749,18 +3776,16 @@ export default function GeneratePaper({
               undefined)
             : undefined;
 
-    function paperFederalSingleIds(scope: GeneratedPaper['scope']): number[] {
+    function paperSubjectAssignment(scope: GeneratedPaper['scope']) {
         if (!scope) {
-            return selectedFederalSingleIds ?? [];
+            return selectedSubjectAssignment;
         }
 
-        return (
-            classSubjects.find(
-                (item) =>
-                    item.pattern_id === scope.patternId &&
-                    item.class_id === scope.classId &&
-                    item.subject_id === scope.subjectId,
-            )?.federal_single_question_type_ids ?? []
+        return classSubjects.find(
+            (item) =>
+                item.pattern_id === scope.patternId &&
+                item.class_id === scope.classId &&
+                item.subject_id === scope.subjectId,
         );
     }
 
@@ -6371,24 +6396,27 @@ export default function GeneratePaper({
                     item.circular_labels_default,
             );
 
+            const chapterNumbersBySection = Object.fromEntries(
+                activeRows
+                    .filter(({ section }) => section.showChapterField === true)
+                    .map(({ section, row }) => [
+                        section.id + '_' + row.id,
+                        parseChapterNumbers(row.chapterNumbers),
+                    ]),
+            );
+
             if (effectivePaperLayout === 'federal-board') {
                 const federalized = federalizeGeneratedSections(
                     sections,
                     pools,
                     nextPaperSectionId,
                     nextPaperQuestionId,
-                    Object.fromEntries(
-                        activeRows
-                            .filter(
-                                ({ section }) =>
-                                    section.showChapterField === true,
-                            )
-                            .map(({ section, row }) => [
-                                section.id + '_' + row.id,
-                                row.chapterNumbers ?? '',
-                            ]),
-                    ),
-                    selectedFederalSingleIds,
+                    {
+                        chapterNumbersBySection,
+                        singleQuestionTypeIds: selectedFederalSingleIds,
+                        optionalOrQuestionTypeIds:
+                            selectedSubjectAssignment?.federal_optional_or_question_type_ids,
+                    },
                 );
 
                 if (federalized.error) {
@@ -6462,6 +6490,14 @@ export default function GeneratePaper({
                     generation_key: newPaper.id,
                     scope: newPaper.scope,
                     sections: newPaper.sections,
+                    ...(sections.some((section) => section.federalOrFallback)
+                        ? {
+                              chapter_ids: selectedChapterIds,
+                              topic_ids: selectedTopicIds,
+                              sources: activeSourceValues,
+                              federal_chapter_numbers: chapterNumbersBySection,
+                          }
+                        : {}),
                 }),
             });
 
@@ -7241,22 +7277,30 @@ export default function GeneratePaper({
             previousSettings.paperLayout !== 'federal-board' &&
             nextSettings.paperLayout === 'federal-board'
         ) {
+            const assignment = paperSubjectAssignment(generatedPaper.scope);
             const federalized = federalizeGeneratedSections(
                 sections,
                 questionPoolsByType,
                 nextPaperSectionId,
                 nextPaperQuestionId,
-                Object.fromEntries(
-                    questionSelection.sections
-                        .filter((section) => section.showChapterField === true)
-                        .flatMap((section) =>
-                            section.rows.map((row) => [
-                                section.id + '_' + row.id,
-                                row.chapterNumbers ?? '',
-                            ]),
-                        ),
-                ),
-                paperFederalSingleIds(generatedPaper.scope),
+                {
+                    chapterNumbersBySection: Object.fromEntries(
+                        questionSelection.sections
+                            .filter(
+                                (section) => section.showChapterField === true,
+                            )
+                            .flatMap((section) =>
+                                section.rows.map((row) => [
+                                    section.id + '_' + row.id,
+                                    parseChapterNumbers(row.chapterNumbers),
+                                ]),
+                            ),
+                    ),
+                    singleQuestionTypeIds:
+                        assignment?.federal_single_question_type_ids,
+                    optionalOrQuestionTypeIds:
+                        assignment?.federal_optional_or_question_type_ids,
+                },
             );
 
             if (federalized.error) {
@@ -7280,10 +7324,11 @@ export default function GeneratePaper({
                         ),
                 )
                 .map((section) =>
-                    section.federalAutoOr
+                    section.federalAutoOr || section.federalOrFallback
                         ? {
                               ...section,
                               federalAutoOr: false,
+                              federalOrFallback: undefined,
                               orGroupId: null,
                               orPairingId: null,
                               orQuestionTypeId: null,
@@ -7955,9 +8000,11 @@ export default function GeneratePaper({
         const isFederal =
             normalizePaperSettings(generatedPaper?.settings).paperLayout ===
                 'federal-board' && !generatedPaper?.sectioning?.custom;
-        const singleTypeIds = isFederal
-            ? paperFederalSingleIds(generatedPaper?.scope)
-            : [];
+        const federalAssignment = isFederal
+            ? paperSubjectAssignment(generatedPaper?.scope)
+            : undefined;
+        const singleTypeIds =
+            federalAssignment?.federal_single_question_type_ids ?? [];
 
         if (values.kind === 'or') {
             const pairing = questionTypePairings.find(
@@ -8270,11 +8317,6 @@ export default function GeneratePaper({
             );
         }
 
-        setQuestionPoolsByType((current) => ({
-            ...current,
-            [values.questionTypeId]: values.poolQuestions,
-        }));
-
         const newSection: GeneratedPaperSection = {
             id: nextPaperSectionId('paper_sec'),
             questionTypeId: questionType.questionTypeId,
@@ -8300,96 +8342,49 @@ export default function GeneratePaper({
                 paperQuestionFromManual(question, nextPaperQuestionId()),
             ),
             columns: clampSectionColumns(questionType.columnPerRow, 1),
-            federalSingleQuestion:
-                singleTypeIds.includes(questionType.questionTypeId) ||
-                undefined,
         };
-        const usesFederalAutoOr =
-            isFederal &&
-            questionType.category === 'Subjective Questions' &&
-            !singleTypeIds.includes(questionType.questionTypeId);
-        const federalBalanceState = createBalancedQuestionSelectionState();
-        selectedQuestions.forEach((question) =>
-            recordBalancedQuestion(federalBalanceState, question),
-        );
-        const federalAlternatives = usesFederalAutoOr
-            ? pickBalancedQuestions(
-                  values.poolQuestions.filter(
-                      (question) =>
-                          !generatedSourceQuestionIds.has(question.id) &&
-                          !selectedQuestions.some(
-                              (selected) => selected.id === question.id,
-                          ),
-                  ),
-                  totalQuestions,
-                  federalBalanceState,
+        const pool = { [values.questionTypeId]: values.poolQuestions };
+        const added = isFederal
+            ? federalizeGeneratedSections(
+                  [newSection],
+                  pool,
+                  nextPaperSectionId,
+                  nextPaperQuestionId,
+                  {
+                      singleQuestionTypeIds: singleTypeIds,
+                      optionalOrQuestionTypeIds:
+                          federalAssignment?.federal_optional_or_question_type_ids,
+                      usedQuestionIds: generatedSourceQuestionIds,
+                  },
               )
-            : [];
+            : { sections: [newSection], error: null };
 
-        if (usesFederalAutoOr && federalAlternatives.length < totalQuestions) {
-            throw new Error(
-                `Federal Board layout needs ${totalQuestions} more unused questions for ${questionType.title}.`,
-            );
+        if (added.error) {
+            throw new Error(added.error);
         }
 
+        setQuestionPoolsByType((current) => ({ ...current, ...pool }));
         setGeneratedPaper((current) => {
             if (!current) {
                 return current;
             }
 
-            let sectionWithGrouping = current.sectioning?.active
-                ? {
-                      ...newSection,
-                      paperSectionKey: paperSectionKeyForType(
-                          values.questionTypeId,
-                          questionType.category,
-                          current.sectioning,
-                      ),
-                  }
-                : newSection;
-
-            if (!usesFederalAutoOr) {
-                return {
-                    ...current,
-                    sections: insertGeneratedPaperSections(
-                        current.sections,
-                        [sectionWithGrouping],
-                        questionSelection.sections.map(
-                            (section) => section.questionTypeId,
-                        ),
-                        current.sectioning,
-                    ),
-                };
-            }
-
-            const groupId = nextPaperSectionId('federal_or');
-            sectionWithGrouping = {
-                ...sectionWithGrouping,
-                federalAutoOr: true,
-                orGroupId: groupId,
-                orPairingId: null,
-                orQuestionTypeId: questionType.questionTypeId,
-                orGroupTypeIds: [questionType.questionTypeId],
-                orRole: 'primary',
-                orLabel: 'OR',
-            };
-            const alternative: GeneratedPaperSection = {
-                ...sectionWithGrouping,
-                id: nextPaperSectionId('federal_alt'),
-                questions: federalAlternatives.map((question) =>
-                    paperQuestionFromManual(
-                        question,
-                        nextPaperQuestionId('federal_q'),
-                    ),
-                ),
-                orRole: 'alternative',
-            };
+            const paperSectionKey = current.sectioning?.active
+                ? paperSectionKeyForType(
+                      values.questionTypeId,
+                      questionType.category,
+                      current.sectioning,
+                  )
+                : undefined;
 
             return {
                 ...current,
                 sections: insertGeneratedPaperSections(
                     current.sections,
-                    [sectionWithGrouping, alternative],
+                    added.sections.map((section) => ({
+                        ...section,
+                        paperSectionKey,
+                    })),
                     questionSelection.sections.map(
                         (section) => section.questionTypeId,
                     ),
@@ -14586,6 +14581,33 @@ export function GeneratedPaperView({
     const logicalPaperSections = paper.sections.filter(
         (section) => section.orRole !== 'alternative',
     );
+    const missingFederalAlternatives =
+        settings.paperLayout === 'federal-board' &&
+        showsPaper &&
+        !bubbleSheetOnly
+            ? logicalPaperSections.reduce((total, section) => {
+                  if (!section.federalOrFallback) {
+                      return total;
+                  }
+
+                  const alternative = section.orGroupId
+                      ? paper.sections.find(
+                            (candidate) =>
+                                candidate.orGroupId === section.orGroupId &&
+                                candidate.orRole === 'alternative',
+                        )
+                      : undefined;
+
+                  return (
+                      total +
+                      Math.max(
+                          0,
+                          section.questions.length -
+                              (alternative?.questions.length ?? 0),
+                      )
+                  );
+              }, 0)
+            : 0;
     const separateCategoryPages =
         settings.separateObjectiveSubjectivePages &&
         showsPaper &&
@@ -15131,7 +15153,11 @@ export function GeneratedPaperView({
                   )
                 : undefined;
 
-            if (!alternative && !section.federalSingleQuestion) {
+            if (
+                !alternative &&
+                !section.federalSingleQuestion &&
+                !section.federalOrFallback
+            ) {
                 return (
                     <div key={section.id} className="contents">
                         {pageBreak}
@@ -15161,7 +15187,9 @@ export function GeneratedPaperView({
                             canMoveDown,
                         )}
                         alternative={
-                            alternative
+                            alternative &&
+                            (!section.federalOrFallback ||
+                                alternative.questions.length > 0)
                                 ? createSectionTemplateProps(
                                       targetPaper,
                                       alternative,
@@ -16195,6 +16223,16 @@ export function GeneratedPaperView({
                     </div>
                 </div>
 
+                {missingFederalAlternatives > 0 && (
+                    <p
+                        role="status"
+                        className="text-center text-sm text-slate-600 dark:text-slate-300 print:hidden"
+                    >
+                        {missingFederalAlternatives === 1
+                            ? '1 question will print without an OR alternative.'
+                            : `${missingFederalAlternatives} questions will print without OR alternatives.`}
+                    </p>
+                )}
                 <style>{pageRule}</style>
                 <main
                     data-print-paper

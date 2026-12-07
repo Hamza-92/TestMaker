@@ -28,6 +28,7 @@ use App\Support\SubjectiveAnswerAccess;
 use App\Support\SubscriptionQuestionQuota;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -46,6 +47,12 @@ class GeneratePaperController extends Controller
             'scope.subjectId' => ['required_with:scope', 'integer'],
         ]);
 
+        $sections = collect($data['sections']);
+        $fallbackSections = $sections->filter(fn ($section) => data_get($section, 'federalOrFallback') === true);
+        if ($fallbackSections->isNotEmpty() && ! isset($data['scope'])) {
+            throw ValidationException::withMessages(['paper' => 'Select a subject for Federal OR pairing.']);
+        }
+
         if (isset($data['scope'])) {
             $scope = (object) [
                 'pattern_id' => (int) $data['scope']['patternId'],
@@ -59,15 +66,29 @@ class GeneratePaperController extends Controller
                 $scope->subject_id,
             ), 403);
 
-            $singleIds = $this->federalSingleQuestionTypeIds($scope);
-            if ($singleIds !== [] && $this->customPaperLayout($scope) === null) {
-                $invalid = collect($data['sections'])->contains(fn ($section) => is_array($section)
-                    && in_array((int) ($section['questionTypeId'] ?? 0), $singleIds, true)
-                    && (! empty($section['orGroupId']) || ! empty($section['orRole'])));
-                if ($invalid) {
-                    throw ValidationException::withMessages([
-                        'paper' => 'A question type in this subject is set to Single question. Refresh the paper settings and try again.',
-                    ]);
+            $federalSubject = $this->federalSubjectAssignment($scope);
+            $singleIds = $federalSubject?->federal_single_question_type_ids ?? [];
+            if ($singleIds !== [] || $fallbackSections->isNotEmpty()) {
+                $customLayout = $this->customPaperLayout($scope);
+                if ($singleIds !== [] && $customLayout === null) {
+                    $invalid = $sections->contains(fn ($section) => is_array($section)
+                        && in_array((int) ($section['questionTypeId'] ?? 0), $singleIds, true)
+                        && (! empty($section['orGroupId']) || ! empty($section['orRole'])));
+                    if ($invalid) {
+                        throw ValidationException::withMessages([
+                            'paper' => 'A question type in this subject is set to Single question. Refresh the paper settings and try again.',
+                        ]);
+                    }
+                }
+
+                if ($fallbackSections->isNotEmpty()) {
+                    $this->validateFederalOrFallback(
+                        $request,
+                        $scope,
+                        $sections,
+                        $fallbackSections,
+                        $customLayout === null ? ($federalSubject?->federal_optional_or_question_type_ids ?? []) : [],
+                    );
                 }
             }
         }
@@ -78,6 +99,59 @@ class GeneratePaperController extends Controller
             'question_count' => $count,
             'quota' => SubscriptionQuestionQuota::charge($request->user(), $data['generation_key'], $count),
         ]);
+    }
+
+    private function validateFederalOrFallback(Request $request, object $scope, Collection $sections, Collection $fallbackSections, array $optionalTypeIds): void
+    {
+        if ($fallbackSections->contains(fn ($section) => ! in_array((int) ($section['questionTypeId'] ?? 0), $optionalTypeIds, true))) {
+            throw ValidationException::withMessages(['paper' => 'OR when available is disabled for a question type in this paper. Refresh the paper settings and try again.']);
+        }
+
+        $data = $request->validate([
+            'federal_chapter_numbers' => ['array'],
+            'federal_chapter_numbers.*' => ['array', 'list'],
+            'federal_chapter_numbers.*.*' => ['integer', 'min:1'],
+        ]);
+        [$chapterIds, $topicIds, $sources, $difficulties, , $chapterScope] = $this->questionScope($request);
+        abort_unless(
+            (int) $chapterScope->pattern_id === $scope->pattern_id
+            && (int) $chapterScope->class_id === $scope->class_id
+            && (int) $chapterScope->subject_id === $scope->subject_id,
+            403,
+        );
+
+        $usedIds = $sections->flatMap(fn ($section) => collect(data_get($section, 'questions', []))
+            ->concat(collect(data_get($section, 'multipart.rows', []))->flatMap(
+                fn ($row) => collect(data_get($row, 'parts', []))->pluck('question'),
+            )))
+            ->pluck('sourceQuestionId')
+            ->filter(fn ($id) => is_int($id) && $id > 0)
+            ->unique()->values()->all();
+        $pool = $this->scopedQuestionsQuery($chapterIds, $topicIds, $sources, $scope, $difficulties);
+
+        foreach ($fallbackSections as $section) {
+            $typeId = (int) $section['questionTypeId'];
+            $groupId = $section['orGroupId'] ?? null;
+            $primaryIds = collect($section['questions'] ?? [])->pluck('sourceQuestionId');
+            $alternative = $groupId === null ? null : $sections->first(fn ($candidate) => data_get($candidate, 'orGroupId') === $groupId
+                && data_get($candidate, 'orRole') === 'alternative'
+                && (int) data_get($candidate, 'questionTypeId') === $typeId);
+            $alternativeIds = collect($alternative['questions'] ?? [])->pluck('sourceQuestionId');
+            $selectedIds = $primaryIds->concat($alternativeIds);
+            $sectionId = $section['id'] ?? null;
+            $chapterNumbers = is_string($sectionId) ? ($data['federal_chapter_numbers'][$sectionId] ?? []) : [];
+            $eligible = (clone $pool)
+                ->where('questions.question_type_id', $typeId)
+                ->whereHas('questionType', fn ($query) => $query->where('is_objective', false)->where('status', 1))
+                ->when($chapterNumbers !== [], fn ($query) => $query->whereHas('chapter', fn ($chapters) => $chapters->whereIn('chapter_number', $chapterNumbers)));
+
+            if ($alternativeIds->count() >= $primaryIds->count()
+                || $selectedIds->contains(fn ($id) => ! is_int($id) || $id < 1)
+                || (clone $eligible)->whereIn('questions.id', $selectedIds)->count() !== $selectedIds->count()
+                || $eligible->whereIntegerNotInRaw('questions.id', $usedIds)->exists()) {
+                throw ValidationException::withMessages(['paper' => 'The available Federal OR questions changed. Refresh the selection and generate the paper again.']);
+            }
+        }
     }
 
     public function eSheetAnswerSpaces(Request $request): JsonResponse
@@ -182,6 +256,7 @@ class GeneratePaperController extends Controller
                 'class_subjects.pattern_id',
                 'class_subjects.subject_id',
                 'class_subjects.federal_single_question_type_ids',
+                'class_subjects.federal_optional_or_question_type_ids',
                 'subjects.name_eng as name',
                 'subjects.name_ur',
                 'subjects.color',
@@ -512,19 +587,24 @@ class GeneratePaperController extends Controller
 
     private function federalSingleQuestionTypeIds(object $scope): array
     {
+        return $this->federalSubjectAssignment($scope)?->federal_single_question_type_ids ?? [];
+    }
+
+    private function federalSubjectAssignment(object $scope): ?ClassSubject
+    {
         if (! PaperLayoutAssignment::query()
             ->where('pattern_id', $scope->pattern_id)
             ->where('class_id', $scope->class_id)
             ->where('paper_layout', PaperLayoutRegistry::FEDERAL_BOARD)
             ->exists()) {
-            return [];
+            return null;
         }
 
         return ClassSubject::query()
             ->where('pattern_id', $scope->pattern_id)
             ->where('class_id', $scope->class_id)
             ->where('subject_id', $scope->subject_id)
-            ->value('federal_single_question_type_ids') ?? [];
+            ->first(['federal_single_question_type_ids', 'federal_optional_or_question_type_ids']);
     }
 
     private function customPaperLayout(object $scope): ?array

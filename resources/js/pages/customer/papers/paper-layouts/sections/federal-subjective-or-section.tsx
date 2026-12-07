@@ -20,6 +20,7 @@ export function FederalSubjectiveOrSection({
     const showMarks = section.marksEach > 0;
     const showAlternativeMarks =
         alternative && alternative.section.marksEach > 0;
+    const standaloneColSpan = showAlternativeMarks ? 4 : 3;
 
     return (
         <section className="paper-section" data-federal-subjective-section>
@@ -81,46 +82,57 @@ export function FederalSubjectiveOrSection({
                     </tr>
                 </thead>
                 <tbody>
-                    {section.questions.map((question, index) => (
-                        <tr key={question.id} data-paper-question>
-                            <td className="px-1 py-1 text-center align-middle font-bold">
-                                {index + 1}.
-                            </td>
-                            <FederalQuestionCell
-                                question={question}
-                                props={primary}
-                            />
-                            {showMarks && (
-                                <td className="px-1 py-1 text-center align-middle font-normal tabular-nums">
-                                    {section.marksEach}
+                    {section.questions.map((question, index) => {
+                        const alternativeQuestion =
+                            alternative?.section.questions[index];
+                        const standalone = Boolean(
+                            alternative &&
+                            section.federalOrFallback &&
+                            !alternativeQuestion,
+                        );
+
+                        return (
+                            <tr key={question.id} data-paper-question>
+                                <td className="px-1 py-1 text-center align-middle font-bold">
+                                    {index + 1}.
                                 </td>
-                            )}
-                            {alternative && (
-                                <>
-                                    <td className="px-1 py-1 text-center align-middle font-bold">
-                                        OR
+                                <FederalQuestionCell
+                                    question={question}
+                                    props={primary}
+                                    colSpan={
+                                        standalone
+                                            ? standaloneColSpan
+                                            : undefined
+                                    }
+                                />
+                                {showMarks && (
+                                    <td className="px-1 py-1 text-center align-middle font-normal tabular-nums">
+                                        {section.marksEach}
                                     </td>
-                                    {alternative.section.questions[index] ? (
-                                        <FederalQuestionCell
-                                            question={
-                                                alternative.section.questions[
-                                                    index
-                                                ]
-                                            }
-                                            props={alternative}
-                                        />
-                                    ) : (
-                                        <td className="px-2 py-1" />
-                                    )}
-                                    {showAlternativeMarks && (
-                                        <td className="px-1 py-1 text-center align-middle font-normal tabular-nums">
-                                            {alternative.section.marksEach}
+                                )}
+                                {alternative && !standalone && (
+                                    <>
+                                        <td className="px-1 py-1 text-center align-middle font-bold">
+                                            OR
                                         </td>
-                                    )}
-                                </>
-                            )}
-                        </tr>
-                    ))}
+                                        {alternativeQuestion ? (
+                                            <FederalQuestionCell
+                                                question={alternativeQuestion}
+                                                props={alternative}
+                                            />
+                                        ) : (
+                                            <td className="px-2 py-1" />
+                                        )}
+                                        {showAlternativeMarks && (
+                                            <td className="px-1 py-1 text-center align-middle font-normal tabular-nums">
+                                                {alternative.section.marksEach}
+                                            </td>
+                                        )}
+                                    </>
+                                )}
+                            </tr>
+                        );
+                    })}
                 </tbody>
             </table>
 
@@ -148,9 +160,11 @@ export function FederalSubjectiveOrSection({
 function FederalQuestionCell({
     question,
     props,
+    colSpan,
 }: {
     question: GeneratedPaperQuestion;
     props: SectionTemplateProps;
+    colSpan?: number;
 }) {
     const section = props.section;
     const urduOnly = Boolean(section.titleUrdu && !section.titleEnglish);
@@ -170,6 +184,7 @@ function FederalQuestionCell({
 
     return (
         <td
+            colSpan={colSpan}
             data-paper-section-id={section.id}
             data-paper-question-id={question.id}
             className="group/question relative px-2 py-1 align-top font-normal"

@@ -550,11 +550,12 @@ test('paper generator returns question types in the saved pattern class subject 
         'class_id' => $class->id,
         'paper_layout' => PaperLayoutRegistry::FEDERAL_BOARD,
     ]);
-    ClassSubject::query()->where([
+    $assignment = ClassSubject::query()->where([
         'pattern_id' => $pattern->id,
         'class_id' => $class->id,
         'subject_id' => $subject->id,
-    ])->firstOrFail()->update(['federal_single_question_type_ids' => [$first->id]]);
+    ])->firstOrFail();
+    $assignment->update(['federal_single_question_type_ids' => [$first->id]]);
 
     $this->getJson(route('customer.papers.generate.question-types', [
         'chapter_ids' => [$chapter->id],
@@ -576,6 +577,58 @@ test('paper generator returns question types in the saved pattern class subject 
     ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('paper');
+
+    $chargeUrl = route('customer.papers.generate.charge');
+    $availableId = Question::where('question_type_id', $second->id)->sole()->id;
+    $primary = [
+        'id' => 'short-question-row',
+        'questionTypeId' => $second->id,
+        'federalOrFallback' => true,
+        'questions' => [['sourceQuestionId' => $availableId]],
+    ];
+    $payload = [
+        'generation_key' => 'federal-optional-or-test',
+        'scope' => ['patternId' => $pattern->id, 'classId' => $class->id, 'subjectId' => $subject->id],
+        'chapter_ids' => [$chapter->id],
+        'sources' => [Question::SOURCE_EXERCISE],
+        'sections' => [$primary],
+    ];
+    $this->postJson($chargeUrl, $payload)->assertUnprocessable()->assertJsonValidationErrors('paper');
+
+    $assignment->update(['federal_optional_or_question_type_ids' => [$second->id]]);
+    $this->get(route('customer.papers.generate'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('classSubjects.0.federal_optional_or_question_type_ids', [$second->id]));
+    $this->postJson($chargeUrl, $payload)->assertOk()->assertJsonPath('question_count', 1);
+
+    $makeQuestion = fn (int $chapterId) => Question::create([
+        'question_type_id' => $second->id,
+        'chapter_id' => $chapterId,
+        'statement_en' => 'Another Federal question',
+        'source' => Question::SOURCE_EXERCISE,
+        'status' => 1,
+    ]);
+    $otherMain = $makeQuestion($chapter->id);
+    $alternative = $makeQuestion($chapter->id);
+    $this->postJson($chargeUrl, $payload)->assertUnprocessable()->assertJsonValidationErrors('paper');
+
+    $primary['questions'][] = ['sourceQuestionId' => $otherMain->id];
+    $primary['orGroupId'] = 'federal_or_1';
+    $primary['orRole'] = 'primary';
+    $payload['sections'] = [$primary, [
+        'questionTypeId' => $second->id,
+        'orGroupId' => 'federal_or_1',
+        'orRole' => 'alternative',
+        'questions' => [['sourceQuestionId' => $alternative->id]],
+    ]];
+    $otherChapter = $chapter->replicate();
+    $otherChapter->chapter_number = 2;
+    $otherChapter->save();
+    $makeQuestion($otherChapter->id);
+    $payload['chapter_ids'][] = $otherChapter->id;
+    $this->postJson($chargeUrl, $payload)->assertUnprocessable()->assertJsonValidationErrors('paper');
+    $payload['federal_chapter_numbers'] = ['short-question-row' => [1]];
+    $this->postJson($chargeUrl, $payload)->assertOk()->assertJsonPath('question_count', 3);
 
     $customLayout = CustomPaperLayout::create([
         'pattern_id' => $pattern->id,

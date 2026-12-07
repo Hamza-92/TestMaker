@@ -20,11 +20,15 @@ class ClassSubject extends Model
         'subject_type',
         'medium_id',
         'federal_single_question_type_ids',
+        'federal_optional_or_question_type_ids',
     ];
 
     protected function casts(): array
     {
-        return ['federal_single_question_type_ids' => 'array'];
+        return [
+            'federal_single_question_type_ids' => 'array',
+            'federal_optional_or_question_type_ids' => 'array',
+        ];
     }
 
     public function effectiveSubjectType(): string

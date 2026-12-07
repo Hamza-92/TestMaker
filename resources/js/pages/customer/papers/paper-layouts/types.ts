@@ -123,6 +123,8 @@ export interface GeneratedPaperSection {
     /** True when the Federal Board layout created this same-type OR companion. */
     federalAutoOr?: boolean;
     federalSingleQuestion?: boolean;
+    /** Some or all same-type alternatives were unavailable at generation. */
+    federalOrFallback?: boolean;
     multipart?: GeneratedMultipartSection | null;
     /** Stable grouping key used only to place the visible Section A/B/C heading. */
     paperSectionKey?: string | null;

@@ -101,6 +101,7 @@ class PaperLayoutController extends Controller
                 'questionTypes' => $this->federalQuestionTypes($selectedSubject)->orderBy('name')->get(['id', 'name', 'name_ur'])
                     ->map(fn (QuestionType $type) => ['id' => $type->id, 'name' => $type->name ?: $type->name_ur]),
                 'singleQuestionTypeIds' => $selectedSubject->federal_single_question_type_ids ?? [],
+                'optionalOrQuestionTypeIds' => $selectedSubject->federal_optional_or_question_type_ids ?? [],
             ],
         ]);
     }
@@ -112,8 +113,11 @@ class PaperLayoutController extends Controller
         $data = $request->validate([
             'single_question_type_ids' => ['present', 'array', 'list'],
             'single_question_type_ids.*' => ['required', 'integer', 'distinct'],
+            'optional_or_question_type_ids' => ['sometimes', 'array', 'list'],
+            'optional_or_question_type_ids.*' => ['required', 'integer', 'distinct'],
         ]);
         $singleIds = array_map('intval', $data['single_question_type_ids']);
+        $optionalOrIds = array_map('intval', $data['optional_or_question_type_ids'] ?? $classSubject->federal_optional_or_question_type_ids ?? []);
         $allowedIds = $this->federalQuestionTypes($classSubject)->pluck('id')->all();
 
         if (array_diff($singleIds, $allowedIds) !== []) {
@@ -122,15 +126,29 @@ class PaperLayoutController extends Controller
             ]);
         }
 
+        if (array_diff($optionalOrIds, $allowedIds) !== [] || array_intersect($singleIds, $optionalOrIds) !== []) {
+            throw ValidationException::withMessages([
+                'optional_or_question_type_ids' => 'Select subjective question types for this subject with one pairing mode per type.',
+            ]);
+        }
+
         sort($singleIds);
-        $previous = $classSubject->federal_single_question_type_ids ?? [];
-        if ($previous !== $singleIds) {
-            $classSubject->update(['federal_single_question_type_ids' => $singleIds ?: null]);
+        sort($optionalOrIds);
+        $previous = [
+            'federal_single_question_type_ids' => $classSubject->federal_single_question_type_ids,
+            'federal_optional_or_question_type_ids' => $classSubject->federal_optional_or_question_type_ids,
+        ];
+        $next = [
+            'federal_single_question_type_ids' => $singleIds ?: null,
+            'federal_optional_or_question_type_ids' => $optionalOrIds ?: null,
+        ];
+        if ($previous !== $next) {
+            $classSubject->update($next);
             AuditLog::record(
                 model: $classSubject,
                 event: AuditEvent::Updated,
-                oldValues: ['federal_single_question_type_ids' => $previous],
-                newValues: ['federal_single_question_type_ids' => $singleIds],
+                oldValues: $previous,
+                newValues: $next,
                 notes: 'Federal OR pairing settings updated.',
             );
         }

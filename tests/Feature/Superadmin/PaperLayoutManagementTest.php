@@ -149,19 +149,27 @@ it('saves Federal pairing preferences only for subjective types in the selected 
     $short = QuestionType::create(['name' => 'Short questions', 'heading_en' => 'Short questions', 'status' => 1, 'is_objective' => false]);
     $mcq = QuestionType::create(['name' => 'MCQs', 'heading_en' => 'MCQs', 'status' => 1, 'is_objective' => true]);
     $long = QuestionType::create(['name' => 'Long questions', 'heading_en' => 'Long questions', 'status' => 1, 'is_objective' => false]);
+    $numerical = QuestionType::create(['name' => 'Numericals', 'heading_en' => 'Numericals', 'status' => 1, 'is_objective' => false]);
     QuestionTypeOrder::create([...$scope, 'subject_id' => $physics->id, 'question_type_id' => $short->id, 'sort_order' => 1]);
     QuestionTypeOrder::create([...$scope, 'subject_id' => $physics->id, 'question_type_id' => $mcq->id, 'sort_order' => 2]);
+    QuestionTypeOrder::create([...$scope, 'subject_id' => $physics->id, 'question_type_id' => $numerical->id, 'sort_order' => 3]);
     QuestionTypeOrder::create([...$scope, 'subject_id' => $chemistry->id, 'question_type_id' => $long->id, 'sort_order' => 1]);
     $url = route('superadmin.paper-layouts.federal-or', $physicsScope);
 
     $this->actingAs($admin)->putJson($url, ['single_question_type_ids' => [$mcq->id, $long->id]])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('single_question_type_ids');
-    $this->put($url, ['single_question_type_ids' => [$short->id]])
+    foreach ([[$mcq->id], [$long->id], [$short->id]] as $invalidOptionalIds) {
+        $this->putJson($url, ['single_question_type_ids' => [$short->id], 'optional_or_question_type_ids' => $invalidOptionalIds])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('optional_or_question_type_ids');
+    }
+    $this->put($url, ['single_question_type_ids' => [$short->id], 'optional_or_question_type_ids' => [$numerical->id]])
         ->assertRedirect(route('superadmin.paper-layouts.federal-or.index', ['federal_subject' => $physicsScope->id]));
 
     expect($physicsScope->fresh()->federal_single_question_type_ids)->toBe([$short->id])
-        ->and($chemistryScope->fresh()->federal_single_question_type_ids)->toBeNull();
+        ->and($physicsScope->fresh()->federal_optional_or_question_type_ids)->toBe([$numerical->id])
+        ->and($chemistryScope->fresh()->federal_optional_or_question_type_ids)->toBeNull();
 
     $this->get(route('superadmin.paper-layouts.federal-or.index', ['federal_subject' => $physicsScope->id]))
         ->assertInertia(fn (Assert $page) => $page
@@ -169,15 +177,17 @@ it('saves Federal pairing preferences only for subjective types in the selected 
             ->has('federalSubjects', 2)
             ->where('federalSubjects.1.patternName', $pattern->name)
             ->where('federalSubjects.1.className', $classes[0]->name)
-            ->has('federalOr.questionTypes', 1)
-            ->where('federalOr.questionTypes.0.id', $short->id)
-            ->where('federalOr.singleQuestionTypeIds', [$short->id]));
+            ->has('federalOr.questionTypes', 2)
+            ->where('federalOr.questionTypes.0.id', $numerical->id)
+            ->where('federalOr.singleQuestionTypeIds', [$short->id])
+            ->where('federalOr.optionalOrQuestionTypeIds', [$numerical->id]));
 
     $this->get(route('superadmin.paper-layouts.federal-or.index', ['federal_subject' => $standardScope->id]))
         ->assertInertia(fn (Assert $page) => $page->where('federalOr', null));
     $this->putJson(route('superadmin.paper-layouts.federal-or', $customScope), ['single_question_type_ids' => []])
         ->assertNotFound();
 
-    $this->put($url, ['single_question_type_ids' => []])->assertRedirect();
-    expect($physicsScope->fresh()->federal_single_question_type_ids)->toBeNull();
+    $this->put($url, ['single_question_type_ids' => [], 'optional_or_question_type_ids' => []])->assertRedirect();
+    expect($physicsScope->fresh()->federal_single_question_type_ids)->toBeNull()
+        ->and($physicsScope->fresh()->federal_optional_or_question_type_ids)->toBeNull();
 });

@@ -19,6 +19,7 @@ interface FederalOrOptions {
     subjectId: number;
     questionTypes: { id: number; name: string }[];
     singleQuestionTypeIds: number[];
+    optionalOrQuestionTypeIds: number[];
 }
 
 interface FederalSubject {
@@ -162,6 +163,7 @@ function FederalOrForm({
 }) {
     const form = useForm({
         single_question_type_ids: options.singleQuestionTypeIds,
+        optional_or_question_type_ids: options.optionalOrQuestionTypeIds,
     });
 
     return (
@@ -199,7 +201,11 @@ function FederalOrForm({
                                         type.id,
                                     )
                                         ? 'single'
-                                        : 'pair'
+                                        : form.data.optional_or_question_type_ids.includes(
+                                                type.id,
+                                            )
+                                          ? 'optional'
+                                          : 'pair'
                                 }
                                 onValueChange={(mode) =>
                                     form.setData((data) => ({
@@ -213,11 +219,20 @@ function FederalOrForm({
                                                 : data.single_question_type_ids.filter(
                                                       (id) => id !== type.id,
                                                   ),
+                                        optional_or_question_type_ids:
+                                            mode === 'optional'
+                                                ? [
+                                                      ...data.optional_or_question_type_ids,
+                                                      type.id,
+                                                  ]
+                                                : data.optional_or_question_type_ids.filter(
+                                                      (id) => id !== type.id,
+                                                  ),
                                     }))
                                 }
                             >
                                 <SelectTrigger
-                                    className="w-40"
+                                    className="w-48"
                                     aria-label={type.name + ' OR pairing'}
                                 >
                                     <SelectValue />
@@ -225,6 +240,9 @@ function FederalOrForm({
                                 <SelectContent>
                                     <SelectItem value="pair">
                                         OR pair
+                                    </SelectItem>
+                                    <SelectItem value="optional">
+                                        OR when available
                                     </SelectItem>
                                     <SelectItem value="single">
                                         Single question
@@ -239,6 +257,11 @@ function FederalOrForm({
             {form.errors.single_question_type_ids && (
                 <p role="alert" className="text-sm text-destructive">
                     {form.errors.single_question_type_ids}
+                </p>
+            )}
+            {form.errors.optional_or_question_type_ids && (
+                <p role="alert" className="text-sm text-destructive">
+                    {form.errors.optional_or_question_type_ids}
                 </p>
             )}
             {canEdit && options.questionTypes.length > 0 && (
