@@ -1,6 +1,7 @@
+import { Portal } from '@headlessui/react';
 import { Head, router } from '@inertiajs/react';
 import { ArrowRightLeftIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -77,6 +78,7 @@ export default function ChangeQuestionTypes({
     const [targetTypeId, setTargetTypeId] = useState<number | null>(null);
     const [processing, setProcessing] = useState(false);
     const [error, setError] = useState('');
+    const optionsPortalRef = useRef<HTMLDivElement>(null);
 
     const classOptions = useMemo(
         () =>
@@ -345,29 +347,34 @@ export default function ChangeQuestionTypes({
                 open={sourceType !== null}
                 onOpenChange={(open) => !open && closeModal()}
             >
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="overflow-visible sm:max-w-md">
                     <DialogTitle>Change {sourceType?.name}</DialogTitle>
                     <DialogDescription className="sr-only">
                         Choose the new question type.
                     </DialogDescription>
 
-                    <FloatingCombobox
-                        label="New question type"
-                        options={targetOptions}
-                        value={
-                            targetOptions.find(
-                                (option) => Number(option.id) === targetTypeId,
-                            ) ?? null
-                        }
-                        onChange={(option) => {
-                            setTargetTypeId(
-                                option === null ? null : Number(option.id),
-                            );
-                            setError('');
-                        }}
-                        disabled={processing}
-                        placeholder="Select question type"
-                    />
+                    <Portal.Group target={optionsPortalRef}>
+                        <FloatingCombobox
+                            label="New question type"
+                            options={targetOptions}
+                            value={
+                                targetOptions.find(
+                                    (option) =>
+                                        Number(option.id) === targetTypeId,
+                                ) ?? null
+                            }
+                            onChange={(option) => {
+                                setTargetTypeId(
+                                    option === null ? null : Number(option.id),
+                                );
+                                setError('');
+                            }}
+                            disabled={processing}
+                            placeholder="Select question type"
+                            virtualizeOptions
+                            visibleScrollbar
+                        />
+                    </Portal.Group>
 
                     {compatibleTypes.length === 0 ? (
                         <p className="text-sm text-destructive">
@@ -395,6 +402,12 @@ export default function ChangeQuestionTypes({
                             {processing ? 'Changing…' : 'Change type'}
                         </Button>
                     </DialogFooter>
+
+                    {/* Keep the popup inside the scroll lock and out of the dialog layout. */}
+                    <div
+                        ref={optionsPortalRef}
+                        className="pointer-events-none absolute inset-0"
+                    />
                 </DialogContent>
             </Dialog>
         </>

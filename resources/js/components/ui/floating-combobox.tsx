@@ -6,7 +6,7 @@ import {
     ComboboxOptions,
 } from '@headlessui/react';
 import { CheckIcon, ChevronDownIcon, SearchIcon, XIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -39,6 +39,8 @@ interface FloatingComboboxProps {
     className?: string;
     /** Limit mounted options for large lists while still searching every option. */
     maxVisibleOptions?: number;
+    /** Render the list in windows so long lists stay fast to browse and search. */
+    virtualizeOptions?: boolean;
     /** Show long option names on multiple lines instead of truncating them. */
     wrapOptionLabels?: boolean;
     visibleScrollbar?: boolean;
@@ -66,6 +68,7 @@ export function FloatingCombobox({
     compact = false,
     className,
     maxVisibleOptions,
+    virtualizeOptions = false,
     wrapOptionLabels = false,
     visibleScrollbar = false,
     stopWheelPropagation = false,
@@ -78,14 +81,17 @@ export function FloatingCombobox({
     const inputRef = useRef<HTMLInputElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
 
-    const filtered =
-        query === ''
+    const filtered = useMemo(() => {
+        const search = query.trim().toLowerCase();
+
+        return search === ''
             ? options
-            : options.filter((o) =>
-                  (o.searchLabel ?? o.label)
+            : options.filter((option) =>
+                  (option.searchLabel ?? option.label)
                       .toLowerCase()
-                      .includes(query.trim().toLowerCase()),
+                      .includes(search),
               );
+    }, [options, query]);
     const limited =
         maxVisibleOptions && maxVisibleOptions > 0
             ? filtered.slice(0, maxVisibleOptions)
@@ -97,8 +103,58 @@ export function FloatingCombobox({
         !limited.some((option) => String(option.id) === String(value.id))
             ? [value, ...limited.slice(0, -1)]
             : limited;
+    const virtual =
+        virtualizeOptions &&
+        visibleOptions.length > 0 &&
+        visibleOptions.length === filtered.length
+            ? { options: visibleOptions }
+            : null;
 
     const isFilled = value !== null;
+
+    const renderOption = (option: ComboboxOptionItem) => (
+        <ComboboxOption
+            key={option.id}
+            value={option}
+            className={({ focus, selected }) =>
+                cn(
+                    'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-sm transition-colors',
+                    focus
+                        ? 'bg-brand-50 text-brand-900 dark:bg-brand-500/10 dark:text-brand-100'
+                        : 'text-slate-700 dark:text-slate-300',
+                    selected &&
+                        'bg-brand-50/60 font-semibold text-brand-800 dark:bg-brand-500/[0.07] dark:text-brand-200',
+                )
+            }
+        >
+            {({ selected }) => (
+                <>
+                    <span className="flex min-w-0 flex-col">
+                        <span
+                            className={
+                                wrapOptionLabels
+                                    ? 'whitespace-normal break-words'
+                                    : 'truncate'
+                            }
+                        >
+                            {option.displayLabel ?? option.label}
+                        </span>
+                        {option.hint && (
+                            <span className="truncate text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                                {option.hint}
+                            </span>
+                        )}
+                    </span>
+                    {selected && (
+                        <CheckIcon
+                            className="size-4 shrink-0 text-brand-600 dark:text-brand-400"
+                            strokeWidth={2.5}
+                        />
+                    )}
+                </>
+            )}
+        </ComboboxOption>
+    );
 
     return (
         <div className={cn('relative w-full', className)}>
@@ -111,6 +167,7 @@ export function FloatingCombobox({
                 onClose={() => setQuery('')}
                 disabled={disabled}
                 immediate
+                virtual={virtual}
             >
                 <div
                     className={cn(
@@ -183,7 +240,9 @@ export function FloatingCombobox({
                         onClick={() => {
                             if (
                                 !disabled &&
-                                inputRef.current?.getAttribute('aria-expanded') !== 'true'
+                                inputRef.current?.getAttribute(
+                                    'aria-expanded',
+                                ) !== 'true'
                             ) {
                                 buttonRef.current?.click();
                             }
@@ -194,7 +253,7 @@ export function FloatingCombobox({
                         <span
                             aria-hidden="true"
                             className={cn(
-                                'pointer-events-none absolute top-0 bottom-0 flex min-w-0 items-center overflow-hidden text-sm font-medium text-slate-900 dark:text-slate-100',
+                                'pointer-events-none absolute bottom-0 top-0 flex min-w-0 items-center overflow-hidden text-sm font-medium text-slate-900 dark:text-slate-100',
                                 LeadingIcon ? 'left-9' : 'left-3',
                                 value && !disabled ? 'right-16' : 'right-10',
                                 'group-focus-within/field:hidden',
@@ -255,63 +314,27 @@ export function FloatingCombobox({
                             : 'scrollbar-slim',
                     )}
                 >
-                    {/* Empty state */}
-                    {filtered.length === 0 && (
-                        <div className="flex flex-col items-center gap-1.5 px-3 py-6 text-center">
-                            <SearchIcon className="size-4 text-slate-300 dark:text-slate-600" />
-                            <p className="text-xs text-slate-500 dark:text-slate-400">
-                                {query ? `No matches for "${query}"` : 'Nothing to choose yet'}
-                            </p>
-                        </div>
-                    )}
-
-                    {visibleOptions.map((option) => (
-                        <ComboboxOption
-                            key={option.id}
-                            value={option}
-                            className={({ focus, selected }) =>
-                                cn(
-                                    'flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-sm transition-colors',
-                                    focus
-                                        ? 'bg-brand-50 text-brand-900 dark:bg-brand-500/10 dark:text-brand-100'
-                                        : 'text-slate-700 dark:text-slate-300',
-                                    selected &&
-                                        'bg-brand-50/60 font-semibold text-brand-800 dark:bg-brand-500/[0.07] dark:text-brand-200',
-                                )
-                            }
-                        >
-                            {({ selected }) => (
-                                <>
-                                    <span className="flex min-w-0 flex-col">
-                                        <span
-                                            className={
-                                                wrapOptionLabels
-                                                    ? 'whitespace-normal break-words'
-                                                    : 'truncate'
-                                            }
-                                        >
-                                            {option.displayLabel ?? option.label}
-                                        </span>
-                                        {option.hint && (
-                                            <span className="truncate text-[11px] font-normal text-slate-400 dark:text-slate-500">
-                                                {option.hint}
-                                            </span>
-                                        )}
-                                    </span>
-                                    {selected && (
-                                        <CheckIcon
-                                            className="size-4 shrink-0 text-brand-600 dark:text-brand-400"
-                                            strokeWidth={2.5}
-                                        />
-                                    )}
-                                </>
+                    {virtual ? (
+                        ({ option }) => renderOption(option)
+                    ) : (
+                        <>
+                            {filtered.length === 0 && (
+                                <div className="flex flex-col items-center gap-1.5 px-3 py-6 text-center">
+                                    <SearchIcon className="size-4 text-slate-300 dark:text-slate-600" />
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                                        {query
+                                            ? `No matches for "${query}"`
+                                            : 'Nothing to choose yet'}
+                                    </p>
+                                </div>
                             )}
-                        </ComboboxOption>
-                    ))}
-                    {visibleOptions.length < filtered.length && (
-                        <p className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
-                            Search to find more options
-                        </p>
+                            {visibleOptions.map(renderOption)}
+                            {visibleOptions.length < filtered.length && (
+                                <p className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
+                                    Search to find more options
+                                </p>
+                            )}
+                        </>
                     )}
                 </ComboboxOptions>
             </Combobox>
