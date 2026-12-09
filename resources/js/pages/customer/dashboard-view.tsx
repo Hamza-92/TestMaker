@@ -738,7 +738,7 @@ export default function CustomerDashboard({
         {
             label: 'Questions Used',
             value: stats.questions_used,
-            detail: 'View usage history',
+            detail: 'Across generated papers',
             href: stats.question_usage_url,
             icon: FileTextIcon,
             tone: 'bg-amber-500 text-white',
@@ -891,8 +891,8 @@ export default function CustomerDashboard({
                                         padding="sm"
                                         interactive
                                         className={cn(
-                                            'tm-appear relative min-w-0',
-                                            href && 'pb-10',
+                                            'tm-appear min-w-0',
+                                            href && 'relative',
                                         )}
                                         style={
                                             {
@@ -919,16 +919,13 @@ export default function CustomerDashboard({
                                                 </p>
                                             </div>
                                         </div>
-                                        {href ? (
+                                        <p className="hidden">{detail}</p>
+                                        {href && (
                                             <Link
                                                 href={href}
-                                                className="absolute inset-0 flex items-end rounded-xl px-4 pb-3 text-xs font-medium text-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:text-brand-300"
+                                                className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
                                                 aria-label="View question usage history"
-                                            >
-                                                {detail}
-                                            </Link>
-                                        ) : (
-                                            <p className="hidden">{detail}</p>
+                                            />
                                         )}
                                     </Card>
                                 ),
