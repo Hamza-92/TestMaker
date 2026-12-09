@@ -354,6 +354,7 @@ class CustomerSubscriptionController extends Controller
         ];
 
         DB::transaction(function () use ($validated, $startedAt, $expiredAt, $paymentDueDate, $duration, $subscription, $oldValues, $accessScope, $summaryIds) {
+            $subscription = Subscription::query()->lockForUpdate()->findOrFail($subscription->id);
             $isQuestionBased = $validated['is_question_based'] ?? false;
             $newAllowed = $isQuestionBased ? (int) $validated['allowed_questions'] : null;
             $usedQuestions = $subscription->is_question_based

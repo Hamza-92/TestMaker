@@ -22,7 +22,7 @@ class ProfileController extends Controller
             ]),
             'status' => $request->session()->get('status'),
             'canUpdateProfile' => $request->user()->schoolOwner()?->account_type !== AccountType::Trial,
-            'questionQuota' => SubscriptionQuestionQuota::summary($request->user()->activeSchoolSubscription()),
+            'questionQuota' => SubscriptionQuestionQuota::summary($request->user()),
         ]);
     }
 

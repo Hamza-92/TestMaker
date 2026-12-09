@@ -280,7 +280,7 @@ class PaperController extends Controller
             );
 
             return $paper;
-        });
+        }, attempts: 3);
 
         return response()->json([
             'id' => $paper->id,
