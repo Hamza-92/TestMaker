@@ -35,7 +35,7 @@ beforeEach(function () {
     DB::table('pattern_classes')->insert(collect($scope)->except('subject_id')->all());
     DB::table('class_subjects')->insert($scope);
 
-    $this->chapter = Chapter::create($scope + ['name' => 'Algebra', 'chapter_number' => 1, 'status' => 1]);
+    $this->chapter = Chapter::create($scope + ['name' => 'Algebra', 'name_ur' => 'الجبرا', 'chapter_number' => 1, 'status' => 1]);
     $this->emptyChapter = Chapter::create($scope + ['name' => 'Geometry', 'chapter_number' => 2, 'status' => 1]);
     $this->path = "/mock-tests?curriculum={$this->curriculum->id}&class={$this->grade->id}&subject={$this->subject->id}";
 });
@@ -56,15 +56,21 @@ it('walks through the active catalogue without an online tests add-on and select
     ]);
     $eligible = Question::create([
         'chapter_id' => $this->chapter->id, 'question_type_id' => $type->id, 'status' => 1,
-        'statement_en' => 'What is 2 + 2?',
+        'statement_en' => 'What is 2 + 2?', 'source' => Question::SOURCE_EXERCISE,
     ]);
-    $eligible->options()->createMany([
+    $answerOptions = [
         ['text_en' => '3', 'is_correct' => false, 'sort_order' => 1],
         ['text_en' => '4', 'is_correct' => true, 'sort_order' => 2],
-    ]);
+    ];
+    $eligible->options()->createMany($answerOptions);
+    foreach (['Past Papers', null] as $source) {
+        $question = $eligible->replicate(['sort_order'])->fill(['source' => $source]);
+        $question->save();
+        $question->options()->createMany($answerOptions);
+    }
     Question::create([
         'chapter_id' => $this->chapter->id, 'question_type_id' => $type->id, 'status' => 1,
-        'statement_en' => 'Question with no options',
+        'statement_en' => 'Question with no options', 'source' => Question::SOURCE_ADDITIONAL,
     ]);
 
     $this->actingAs($this->customer);
@@ -78,11 +84,21 @@ it('walks through the active catalogue without an online tests add-on and select
         ->assertInertia(fn (Assert $page) => $page->where('stage', 'subject')->where('options.0.name_ur', 'ریاضی'));
     $this->get($this->path)->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('stage', 'chapter')
-            ->where('options.0.question_count', 1)
+            ->where('options.0.question_count', 3)
             ->where('options.1.question_count', 0)
             ->missing('options.0.questions'));
     $this->get("{$this->path}&chapter={$this->chapter->id}")->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->where('selection.chapter.name', 'Algebra'));
+        ->assertInertia(fn (Assert $page) => $page->component('customer/mock-tests/setup')
+            ->where('chapter.name', 'Algebra')
+            ->where('chapter.name_ur', 'الجبرا')
+            ->where('chapter.question_count', 3)
+            ->where('source_options', [
+                ['value' => 'exercise', 'label' => 'Exercise', 'question_count' => 1],
+                ['value' => 'past paper', 'label' => 'Past Paper', 'question_count' => 1],
+            ])
+            ->where('selection.subject.name', 'Mathematics')
+            ->where('chapters_url', $this->path)
+            ->missing('options'));
     $this->get("{$this->path}&chapter={$this->emptyChapter->id}")->assertNotFound();
     $this->get("/mock-tests?class={$this->grade->id}")->assertNotFound();
 });

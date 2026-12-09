@@ -12,6 +12,7 @@ use App\Support\Questions\QuestionSubmissionCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\LazyCollection;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -63,13 +64,51 @@ class MockTestPickerController extends Controller
         $class = $selection['class']['id'];
         $subject = $selection['subject']['id'];
         $chapters = $catalog->chapters($curriculum, $class, $subject, $access);
-        $counts = $this->questionCounts($chapters, $curriculum, $class, $subject, $access);
 
         $chapterId = $request->integer('chapter');
         if ($chapterId !== 0) {
             $chapter = $chapters->firstWhere('id', $chapterId);
-            abort_unless($chapter && isset($counts[$chapterId]), 404);
-            $selection['chapter'] = ['id' => $chapterId, 'name' => $chapter->name];
+            abort_unless($chapter, 404);
+
+            $questionCount = 0;
+            $sourceCounts = [];
+            foreach ($this->eligibleQuestions(collect([$chapter]), $curriculum, $class, $subject, $access) as $question) {
+                $questionCount++;
+                $source = Question::normalizeSource($question->source);
+                if ($source !== null) {
+                    $sourceCounts[$source] = ($sourceCounts[$source] ?? 0) + 1;
+                }
+            }
+            abort_if($questionCount === 0, 404);
+
+            return Inertia::render('customer/mock-tests/setup', [
+                'selection' => $selection,
+                'chapter' => [
+                    'id' => $chapterId,
+                    'name' => $chapter->name,
+                    'name_ur' => $chapter->name_ur,
+                    'number' => $chapter->chapter_number,
+                    'question_count' => $questionCount,
+                ],
+                'source_options' => collect(Question::sourceOptions())
+                    ->filter(fn (string $label, string $value) => isset($sourceCounts[$value]))
+                    ->map(fn (string $label, string $value) => [
+                        'value' => $value,
+                        'label' => $label,
+                        'question_count' => $sourceCounts[$value],
+                    ])
+                    ->values(),
+                'chapters_url' => route('customer.mock-tests.index', [
+                    'curriculum' => $curriculum,
+                    'class' => $class,
+                    'subject' => $subject,
+                ], false),
+            ]);
+        }
+
+        $counts = [];
+        foreach ($this->eligibleQuestions($chapters, $curriculum, $class, $subject, $access) as $question) {
+            $counts[$question->chapter_id] = ($counts[$question->chapter_id] ?? 0) + 1;
         }
 
         return Inertia::render('customer/mock-tests/picker', [
@@ -86,10 +125,10 @@ class MockTestPickerController extends Controller
         ]);
     }
 
-    private function questionCounts(Collection $chapters, int $curriculum, int $class, int $subject, ?array $access): array
+    private function eligibleQuestions(Collection $chapters, int $curriculum, int $class, int $subject, ?array $access): LazyCollection
     {
         if ($chapters->isEmpty()) {
-            return [];
+            return LazyCollection::empty();
         }
 
         $questions = Question::query()
@@ -97,19 +136,12 @@ class MockTestPickerController extends Controller
             ->where('status', 1)
             ->whereRelation('questionType', 'is_objective', true)
             ->with(['questionType:id,is_objective,schema_key', 'options:id,question_id,text_en,text_ur,is_correct'])
-            ->select(['id', 'chapter_id', 'question_type_id']);
+            ->select(['id', 'chapter_id', 'question_type_id', 'source']);
 
         if ($access !== null) {
             AppUserAccess::restrictQuestions($questions, $access, $curriculum, $class, $subject);
         }
 
-        $counts = [];
-        foreach ($questions->lazyById() as $question) {
-            if (OnlineTestQuestionMapper::supports($question)) {
-                $counts[$question->chapter_id] = ($counts[$question->chapter_id] ?? 0) + 1;
-            }
-        }
-
-        return $counts;
+        return $questions->lazyById()->filter(OnlineTestQuestionMapper::supports(...));
     }
 }

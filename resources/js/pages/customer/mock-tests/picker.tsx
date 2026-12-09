@@ -3,8 +3,6 @@ import {
     ArrowLeftIcon,
     ArrowRightIcon,
     BookOpenIcon,
-    CheckIcon,
-    ClipboardListIcon,
     GraduationCapIcon,
     LayersIcon,
     LibraryBigIcon,
@@ -22,7 +20,9 @@ const steps = [
 ] as const;
 
 type Stage = (typeof steps)[number]['key'];
-type Selection = Partial<Record<Stage, { id: number; name: string }>>;
+type Selection = Partial<
+    Record<Exclude<Stage, 'chapter'>, { id: number; name: string }>
+>;
 
 interface Option {
     id: number;
@@ -82,7 +82,8 @@ function pickerHref(selection: Selection, stage: Stage, id?: number) {
             break;
         }
 
-        const selected = selection[step.key];
+        const selected =
+            step.key !== 'chapter' ? selection[step.key] : undefined;
 
         if (selected) {
             params.set(step.key, String(selected.id));
@@ -109,8 +110,6 @@ export default function MockTestPicker({
     const isChapter = stage === 'chapter';
     const PickerHeading = isHome ? 'h2' : 'h1';
     const previousStep = steps[stepIndex - 1];
-    const selectedChapter = selection.chapter;
-    const selectedNameIsUrdu = urduScript.test(selectedChapter?.name ?? '');
     const heading = useRef<HTMLHeadingElement>(null);
     const previousStage = useRef(stage);
 
@@ -182,7 +181,6 @@ export default function MockTestPicker({
                 ) : (
                     <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         {options.map((option, index) => {
-                            const selected = selectedChapter?.id === option.id;
                             const count = option.question_count;
                             const accent = accents[index % accents.length];
                             const nameIsUrdu = urduScript.test(option.name);
@@ -214,17 +212,12 @@ export default function MockTestPicker({
                                                 />
                                             )}
                                         </span>
-                                        {selected ? (
-                                            <CheckIcon
-                                                aria-hidden="true"
-                                                className="size-5 shrink-0 text-blue-700 dark:text-blue-200"
-                                            />
-                                        ) : count !== 0 ? (
+                                        {count !== 0 && (
                                             <ArrowRightIcon
                                                 aria-hidden="true"
                                                 className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
                                             />
-                                        ) : null}
+                                        )}
                                     </div>
                                     <div
                                         className={cn(
@@ -286,8 +279,6 @@ export default function MockTestPicker({
                                     ? 'gap-3 p-4'
                                     : 'justify-between gap-5 p-5 sm:min-h-44 sm:p-6',
                                 accent.surface,
-                                selected &&
-                                    'border-blue-600 dark:border-blue-400',
                             );
 
                             return (
@@ -303,10 +294,6 @@ export default function MockTestPicker({
                                                 stage,
                                                 option.id,
                                             )}
-                                            preserveScroll={isChapter}
-                                            aria-current={
-                                                selected ? 'true' : undefined
-                                            }
                                             style={iconCardStyle(accent.color)}
                                             className={cn(
                                                 className,
@@ -322,31 +309,6 @@ export default function MockTestPicker({
                     </ul>
                 )}
             </section>
-
-            <div role="status" aria-atomic="true">
-                {selectedChapter && (
-                    <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-950 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-100">
-                        <ClipboardListIcon
-                            aria-hidden="true"
-                            className="size-5 shrink-0"
-                        />
-                        <div className="min-w-0 text-sm">
-                            <p className="font-semibold">Chapter selected</p>
-                            <p
-                                dir="auto"
-                                lang={selectedNameIsUrdu ? 'ur' : undefined}
-                                className={cn(
-                                    'break-words text-left',
-                                    selectedNameIsUrdu && 'text-xl/8',
-                                    selectedNameIsUrdu && urduFontClass,
-                                )}
-                            >
-                                {selectedChapter.name}
-                            </p>
-                        </div>
-                    </div>
-                )}
-            </div>
         </div>
     );
 }
