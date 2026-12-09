@@ -51,6 +51,8 @@ jobs:
           php artisan key:generate --force
 
       - name: Build frontend
+        env:
+          VITE_APP_NAME: TestMaker
         run: npm run build
 
       - name: Test application and deployment runner
