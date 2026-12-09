@@ -12,18 +12,20 @@ use Illuminate\Support\Facades\DB;
 
 class QuestionSubmissionCatalog
 {
-    public function scopes(?array $access): array
+    public function scopes(?array $access, bool $activeOnly = false): array
     {
+        $activeOnly = $activeOnly || $access !== null;
+
         $chapterScopes = DB::table('chapters')
             ->select(['pattern_id', 'class_id', 'subject_id'])
-            ->when($access !== null, fn ($query) => $query->where('status', 1))
+            ->when($activeOnly, fn ($query) => $query->where('status', 1))
             ->distinct();
 
         return DB::query()->fromSub($chapterScopes, 'chapter_scopes')
             ->join('patterns', 'patterns.id', '=', 'chapter_scopes.pattern_id')
             ->join('classes', 'classes.id', '=', 'chapter_scopes.class_id')
             ->join('subjects', 'subjects.id', '=', 'chapter_scopes.subject_id')
-            ->when($access !== null, fn ($query) => $query->where('patterns.status', 1)
+            ->when($activeOnly, fn ($query) => $query->where('patterns.status', 1)
                 ->where('classes.status', 1)->where('subjects.status', 1))
             ->select(['chapter_scopes.pattern_id', 'chapter_scopes.class_id', 'chapter_scopes.subject_id', 'patterns.name as pattern',
                 'classes.name as class_name', 'subjects.name_eng as subject', 'subjects.name_ur as subject_ur'])

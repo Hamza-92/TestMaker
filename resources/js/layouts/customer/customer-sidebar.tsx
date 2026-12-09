@@ -11,6 +11,7 @@ import {
     PenLineIcon,
     SettingsIcon,
     SparklesIcon,
+    TargetIcon,
     ClipboardListIcon,
     UsersIcon,
     XIcon,
@@ -84,6 +85,12 @@ const NAV_GROUPS: NavGroup[] = [
                 label: 'Online Tests',
                 href: '/online-tests',
                 icon: SparklesIcon,
+                requires: 'manage_online_tests',
+            },
+            {
+                label: 'Mock Tests',
+                href: '/mock-tests',
+                icon: TargetIcon,
                 requires: 'manage_online_tests',
             },
             {
