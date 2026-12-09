@@ -74,7 +74,8 @@ class CustomerDashboardData
             'stats' => [
                 'papers_generated' => $paperStats['total'],
                 'saved_papers' => $paperStats['saved'],
-                'questions_used' => $paperStats['questions'],
+                'questions_used' => QuestionUsageHistory::total($user),
+                'question_usage_url' => route('customer.question-usage', absolute: false),
                 'active_teachers' => $activeTeacherCount,
                 'drafts' => $paperStats['drafts'],
                 'total_teachers' => $teacherCount,
@@ -98,14 +99,12 @@ class CustomerDashboardData
             ->selectRaw('COUNT(*) as total_count')
             ->selectRaw('SUM(CASE WHEN is_draft = 0 THEN 1 ELSE 0 END) as saved_count')
             ->selectRaw('SUM(CASE WHEN is_draft = 1 THEN 1 ELSE 0 END) as draft_count')
-            ->selectRaw('COALESCE(SUM(questions_count), 0) as questions_count')
             ->first();
 
         return [
             'total' => (int) ($stats?->total_count ?? 0),
             'saved' => (int) ($stats?->saved_count ?? 0),
             'drafts' => (int) ($stats?->draft_count ?? 0),
-            'questions' => (int) ($stats?->questions_count ?? 0),
         ];
     }
 

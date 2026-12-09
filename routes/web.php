@@ -13,6 +13,7 @@ use App\Http\Controllers\Customer\PaperTemplateController;
 use App\Http\Controllers\Customer\ProfileController;
 use App\Http\Controllers\Customer\QatCatalogueController as CustomerQatCatalogueController;
 use App\Http\Controllers\Customer\QatPaperController as CustomerQatPaperController;
+use App\Http\Controllers\Customer\QuestionUsageHistoryController;
 use App\Http\Controllers\Customer\TeacherController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\PublicOnlineTestController;
@@ -141,6 +142,8 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
     Route::get('customer/activity', [ActivityController::class, 'index'])
         ->middleware(['app.user', RedirectQatOnlyCustomers::class])
         ->name('customer.activity');
+    Route::get('customer/question-usage', QuestionUsageHistoryController::class)
+        ->middleware('app.user')->name('customer.question-usage');
     Route::get('announcements', [CustomerAnnouncementController::class, 'index'])
         ->middleware(['app.user', RedirectQatOnlyCustomers::class])->name('customer.announcements');
     Route::get('announcements/{announcement}', [CustomerAnnouncementController::class, 'show'])

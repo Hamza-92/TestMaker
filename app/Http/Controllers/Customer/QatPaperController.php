@@ -447,6 +447,13 @@ class QatPaperController extends Controller
                 'qat_'.$preview,
                 collect($prepared)->sum(fn ($sections) => collect($sections)
                     ->sum(fn ($section) => collect($section['questions'])->sum(fn ($question) => 1 + count($question['or_questions'] ?? (isset($question['or_question']) ? [$question['or_question']] : []))))),
+                [
+                    'source' => 'qat_generation',
+                    'name' => trim($data['name']),
+                    'class_name' => $subject->class_name,
+                    'subject' => $subject->subject_name,
+                    'pattern' => $subject->source_pattern_name,
+                ],
             );
         }
         $request->session()->put('qat_preview', [

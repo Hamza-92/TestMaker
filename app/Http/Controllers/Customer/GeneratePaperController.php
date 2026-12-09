@@ -48,6 +48,7 @@ class GeneratePaperController extends Controller
         ]);
 
         $sections = collect($data['sections']);
+        $paperContext = ['source' => 'paper_generation'];
         $fallbackSections = $sections->filter(fn ($section) => data_get($section, 'federalOrFallback') === true);
         if ($fallbackSections->isNotEmpty() && ! isset($data['scope'])) {
             throw ValidationException::withMessages(['paper' => 'Select a subject for Federal OR pairing.']);
@@ -65,6 +66,15 @@ class GeneratePaperController extends Controller
                 $scope->class_id,
                 $scope->subject_id,
             ), 403);
+
+            $paperContext += (array) DB::table('class_subjects')
+                ->join('patterns', 'patterns.id', '=', 'class_subjects.pattern_id')
+                ->join('classes', 'classes.id', '=', 'class_subjects.class_id')
+                ->join('subjects', 'subjects.id', '=', 'class_subjects.subject_id')
+                ->where('class_subjects.pattern_id', $scope->pattern_id)
+                ->where('class_subjects.class_id', $scope->class_id)
+                ->where('class_subjects.subject_id', $scope->subject_id)
+                ->first(['patterns.name as pattern', 'classes.name as class_name', 'subjects.name_eng as subject']);
 
             $federalSubject = $this->federalSubjectAssignment($scope);
             $singleIds = $federalSubject?->federal_single_question_type_ids ?? [];
@@ -97,7 +107,7 @@ class GeneratePaperController extends Controller
 
         return response()->json([
             'question_count' => $count,
-            'quota' => SubscriptionQuestionQuota::charge($request->user(), $data['generation_key'], $count),
+            'quota' => SubscriptionQuestionQuota::charge($request->user(), $data['generation_key'], $count, $paperContext),
         ]);
     }
 
