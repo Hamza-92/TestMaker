@@ -29,9 +29,11 @@ interface Option {
     name: string;
     name_ur: string | null;
     number?: number | null;
-    group?: string | null;
     question_count?: number;
 }
+
+const urduScript = /\p{Script=Arabic}/u;
+const urduFontClass = "[font-family:'Jameel_Noori_Nastaleeq',serif]";
 
 const descriptions: Record<Stage, string> = {
     curriculum: 'Choose the curriculum you want to practise.',
@@ -104,9 +106,11 @@ export default function MockTestPicker({
     const stepIndex = steps.findIndex((step) => step.key === stage);
     const { label, icon: StageIcon } = steps[stepIndex];
     const isHome = stage === 'curriculum';
+    const isChapter = stage === 'chapter';
     const PickerHeading = isHome ? 'h2' : 'h1';
     const previousStep = steps[stepIndex - 1];
     const selectedChapter = selection.chapter;
+    const selectedNameIsUrdu = urduScript.test(selectedChapter?.name ?? '');
     const heading = useRef<HTMLHeadingElement>(null);
     const previousStage = useRef(stage);
 
@@ -142,83 +146,20 @@ export default function MockTestPicker({
                 </header>
             )}
 
-            <nav aria-label="Mock test setup">
-                <ol className="grid grid-cols-2 gap-2 rounded-2xl border bg-card p-2 sm:grid-cols-4">
-                    {steps.map(({ key, label, icon: Icon }, index) => {
-                        const current = key === stage;
-                        const selected = selection[key];
-                        const completed = index < stepIndex;
-                        const className = cn(
-                            'flex min-h-12 min-w-0 items-center gap-2 rounded-xl px-2.5 py-2 text-sm sm:px-3',
-                            current &&
-                                'bg-blue-50 text-blue-900 dark:bg-blue-400/15 dark:text-blue-100',
-                            completed &&
-                                'text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600',
-                            !current && !completed && 'text-muted-foreground',
-                        );
-                        const content = (
-                            <>
-                                {completed ? (
-                                    <CheckIcon
-                                        aria-hidden="true"
-                                        className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                                    />
-                                ) : (
-                                    <Icon
-                                        aria-hidden="true"
-                                        className="size-4 shrink-0"
-                                    />
-                                )}
-                                <span className="min-w-0">
-                                    <span className="block font-semibold">
-                                        {label}
-                                    </span>
-                                    {selected && (
-                                        <span
-                                            dir="auto"
-                                            className="block truncate text-xs"
-                                            title={selected.name}
-                                        >
-                                            {selected.name}
-                                        </span>
-                                    )}
-                                </span>
-                            </>
-                        );
-
-                        return (
-                            <li
-                                key={key}
-                                className="min-w-0"
-                                aria-current={current ? 'step' : undefined}
-                            >
-                                {completed ? (
-                                    <Link
-                                        href={pickerHref(selection, key)}
-                                        className={className}
-                                    >
-                                        {content}
-                                    </Link>
-                                ) : (
-                                    <span className={className}>{content}</span>
-                                )}
-                            </li>
-                        );
-                    })}
-                </ol>
-            </nav>
-
-            <section aria-labelledby="picker-heading" className="space-y-4">
-                {previousStep && (
-                    <Link
-                        href={pickerHref(selection, previousStep.key)}
-                        className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-medium text-blue-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-blue-200"
-                    >
-                        <ArrowLeftIcon aria-hidden="true" className="size-4" />
-                        Change {previousStep.label.toLowerCase()}
-                    </Link>
-                )}
+            <section aria-labelledby="picker-heading" className="space-y-6">
                 <div>
+                    {previousStep && (
+                        <Link
+                            href={pickerHref(selection, previousStep.key)}
+                            className="mb-1 flex min-h-11 w-fit items-center gap-2 rounded-md text-sm font-medium text-blue-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-blue-200"
+                        >
+                            <ArrowLeftIcon
+                                aria-hidden="true"
+                                className="size-4"
+                            />
+                            Change {previousStep.label.toLowerCase()}
+                        </Link>
+                    )}
                     <PickerHeading
                         id="picker-heading"
                         ref={heading}
@@ -239,24 +180,39 @@ export default function MockTestPicker({
                             : `No ${label.toLowerCase()} options are available for this selection.`}
                     </div>
                 ) : (
-                    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         {options.map((option, index) => {
                             const selected = selectedChapter?.id === option.id;
                             const count = option.question_count;
                             const accent = accents[index % accents.length];
+                            const nameIsUrdu = urduScript.test(option.name);
+                            const chapterNumber = isChapter
+                                ? option.number
+                                : null;
                             const content = (
                                 <>
                                     <div className="flex items-start justify-between gap-3">
                                         <span
                                             className={cn(
-                                                'flex size-11 shrink-0 items-center justify-center rounded-xl',
+                                                'flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl',
+                                                chapterNumber != null &&
+                                                    'px-2 text-2xl font-bold tabular-nums leading-none',
                                                 accent.icon,
                                             )}
                                         >
-                                            <StageIcon
-                                                aria-hidden="true"
-                                                className="size-5"
-                                            />
+                                            {chapterNumber != null ? (
+                                                <>
+                                                    <span className="sr-only">
+                                                        Chapter{' '}
+                                                    </span>
+                                                    {chapterNumber}
+                                                </>
+                                            ) : (
+                                                <StageIcon
+                                                    aria-hidden="true"
+                                                    className="size-5"
+                                                />
+                                            )}
                                         </span>
                                         {selected ? (
                                             <CheckIcon
@@ -270,49 +226,65 @@ export default function MockTestPicker({
                                             />
                                         ) : null}
                                     </div>
-                                    <div className="min-w-0 space-y-1">
-                                        {(option.number != null ||
-                                            option.group) && (
-                                            <p className="text-xs font-medium text-muted-foreground">
-                                                {[
-                                                    option.number != null
-                                                        ? `Chapter ${option.number}`
-                                                        : null,
-                                                    option.group,
-                                                ]
-                                                    .filter(Boolean)
-                                                    .join(' · ')}
-                                            </p>
+                                    <div
+                                        className={cn(
+                                            'min-w-0 space-y-1',
+                                            isChapter && 'mt-auto',
+                                        )}
+                                    >
+                                        {count !== undefined && (
+                                            <span className="block w-fit rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
+                                                {count === 0
+                                                    ? 'No questions available'
+                                                    : `${count} ${count === 1 ? 'question' : 'questions'} available`}
+                                            </span>
                                         )}
                                         <h3
                                             dir="auto"
-                                            className="break-words text-start text-base font-semibold leading-snug"
+                                            lang={nameIsUrdu ? 'ur' : undefined}
+                                            title={
+                                                isChapter
+                                                    ? option.name
+                                                    : undefined
+                                            }
+                                            className={cn(
+                                                'break-words text-left',
+                                                isChapter && 'line-clamp-2',
+                                                nameIsUrdu
+                                                    ? 'text-xl/8 font-normal'
+                                                    : 'text-base/8 font-semibold',
+                                                isChapter &&
+                                                    (nameIsUrdu
+                                                        ? 'text-lg/6'
+                                                        : 'text-sm/5 font-medium'),
+                                                nameIsUrdu && urduFontClass,
+                                            )}
                                         >
                                             {option.name}
                                         </h3>
-                                        {stage === 'chapter' &&
+                                        {isChapter &&
                                             option.name_ur &&
                                             option.name_ur !== option.name && (
                                                 <p
                                                     dir="rtl"
                                                     lang="ur"
-                                                    className="break-words text-right text-sm leading-relaxed text-muted-foreground [font-family:'Noto_Naskh_Arabic',serif]"
+                                                    title={option.name_ur}
+                                                    className={cn(
+                                                        'line-clamp-2 break-words text-left text-lg/6 text-muted-foreground',
+                                                        urduFontClass,
+                                                    )}
                                                 >
                                                     {option.name_ur}
                                                 </p>
                                             )}
                                     </div>
-                                    {count !== undefined && (
-                                        <span className="w-fit rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
-                                            {count === 0
-                                                ? 'No questions available'
-                                                : `${count} ${count === 1 ? 'question' : 'questions'} available`}
-                                        </span>
-                                    )}
                                 </>
                             );
                             const className = cn(
-                                'group flex h-full flex-col gap-3 rounded-2xl border bg-card bg-gradient-to-br to-transparent p-4 shadow-sm sm:p-5',
+                                'group flex h-full min-h-40 flex-col rounded-2xl border bg-card bg-gradient-to-br to-transparent shadow-sm',
+                                isChapter
+                                    ? 'gap-3 p-4'
+                                    : 'justify-between gap-5 p-5 sm:min-h-44 sm:p-6',
                                 accent.surface,
                                 selected &&
                                     'border-blue-600 dark:border-blue-400',
@@ -331,7 +303,7 @@ export default function MockTestPicker({
                                                 stage,
                                                 option.id,
                                             )}
-                                            preserveScroll={stage === 'chapter'}
+                                            preserveScroll={isChapter}
                                             aria-current={
                                                 selected ? 'true' : undefined
                                             }
@@ -360,7 +332,15 @@ export default function MockTestPicker({
                         />
                         <div className="min-w-0 text-sm">
                             <p className="font-semibold">Chapter selected</p>
-                            <p dir="auto" className="break-words text-start">
+                            <p
+                                dir="auto"
+                                lang={selectedNameIsUrdu ? 'ur' : undefined}
+                                className={cn(
+                                    'break-words text-left',
+                                    selectedNameIsUrdu && 'text-xl/8',
+                                    selectedNameIsUrdu && urduFontClass,
+                                )}
+                            >
                                 {selectedChapter.name}
                             </p>
                         </div>
