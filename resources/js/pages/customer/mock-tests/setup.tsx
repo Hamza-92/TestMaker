@@ -25,7 +25,6 @@ const modes = [
     },
 ] as const;
 
-const urduFontClass = "[font-family:'Jameel_Noori_Nastaleeq',serif]";
 const selectionStyle =
     'border-blue-600 bg-blue-50/80 dark:border-blue-400 dark:bg-blue-400/10';
 const focusStyle =
@@ -40,8 +39,6 @@ interface QuestionSource {
 interface SetupProps {
     selection: Record<'curriculum' | 'class' | 'subject', { name: string }>;
     chapter: {
-        name: string;
-        name_ur: string | null;
         number: number | null;
         question_count: number;
     };
@@ -75,9 +72,9 @@ export default function MockTestSetup({
     const duration = customDuration ?? String(questionCount);
     const minutes = Number(duration);
     const hasValidTime = Number.isSafeInteger(minutes) && minutes >= 1;
-    const titleIsUrdu = /\p{Script=Arabic}/u.test(chapter.name);
 
     const summary = [
+        ['Chapter', chapter.number ?? '—'],
         ['Question source', selectedSource?.label ?? 'All questions'],
         ['Questions', questionCount],
         ['Total marks', questionCount],
@@ -368,50 +365,19 @@ export default function MockTestSetup({
                     aria-labelledby="setup-summary"
                     className="min-w-0 overflow-hidden rounded-2xl border bg-card shadow-sm lg:sticky lg:top-4"
                 >
-                    <div className="border-b bg-blue-50/70 p-4 dark:bg-blue-400/10 sm:p-6">
+                    <header className="bg-brand-700 px-4 py-4 text-white sm:px-6">
                         <h2
                             id="setup-summary"
                             className="text-lg font-semibold"
                         >
                             Test summary
                         </h2>
-                        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                        <p className="mt-1 break-words text-sm leading-relaxed text-blue-100">
                             <bdi>{selection.curriculum.name}</bdi> ·{' '}
                             <bdi>{selection.class.name}</bdi> ·{' '}
                             <bdi>{selection.subject.name}</bdi>
                         </p>
-                        {chapter.number !== null && (
-                            <p className="mt-2 text-xs font-medium text-blue-800 dark:text-blue-200">
-                                Chapter {chapter.number}
-                            </p>
-                        )}
-                        <p
-                            dir="auto"
-                            lang={titleIsUrdu ? 'ur' : undefined}
-                            className={cn(
-                                'mt-1 break-words text-left',
-                                titleIsUrdu
-                                    ? 'text-xl/8'
-                                    : 'text-base font-semibold',
-                                titleIsUrdu && urduFontClass,
-                            )}
-                        >
-                            {chapter.name}
-                        </p>
-                        {chapter.name_ur &&
-                            chapter.name_ur !== chapter.name && (
-                                <p
-                                    dir="rtl"
-                                    lang="ur"
-                                    className={cn(
-                                        'mt-1 break-words text-left text-lg/7 text-muted-foreground',
-                                        urduFontClass,
-                                    )}
-                                >
-                                    {chapter.name_ur}
-                                </p>
-                            )}
-                    </div>
+                    </header>
                     <dl className="divide-y px-4 sm:px-6">
                         {studentName.trim() && (
                             <div className="flex items-start justify-between gap-3 py-3 text-sm">
