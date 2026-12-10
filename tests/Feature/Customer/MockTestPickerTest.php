@@ -198,6 +198,7 @@ it('starts a source-filtered practice attempt, saves answers across reloads and 
         ->where('questions.0.prompt_ur', 'دو اور دو کتنے ہیں؟')
         ->missing('questions.0.correct_option_key')
         ->missing('questions.0.options.0.is_correct')
+        ->missing('review')
         ->missing('attempt.parent_whatsapp'));
 
     $this->putJson("$path/answers/1", ['option_key' => '99'])
@@ -221,6 +222,12 @@ it('starts a source-filtered practice attempt, saves answers across reloads and 
     $this->get($path)->assertInertia(fn (Assert $page) => $page
         ->component('customer/mock-tests/complete')
         ->where('attempt.score', 1)->where('attempt.answered_count', 1)
+        ->where('attempt.school_name', 'Test School')
+        ->where('attempt.parent_whatsapp', '03001234567')
+        ->has('attempt.submitted_at')
+        ->where('review.0.status', 'correct')
+        ->where('review.0.correct.label', 'B')
+        ->where('review.0.selected.text_en', '4')
         ->where('attempt.timed_out', false)->missing('questions'));
 });
 
@@ -228,12 +235,13 @@ it('submits saved answers at the deadline and rejects late changes', function ()
     $this->freezeTime();
     mockAttemptQuestion($this->chapter);
     mockAttemptQuestion($this->chapter);
+    mockAttemptQuestion($this->chapter);
     $start = "/mock-tests/chapters/{$this->chapter->id}/attempts";
     $configuration = [
         'start_token' => (string) Str::uuid(),
         'student_name' => 'Timed Student',
         'mode' => 'timed',
-        'question_count' => 2,
+        'question_count' => 3,
     ];
 
     $this->actingAs($this->customer)
@@ -243,11 +251,17 @@ it('submits saved answers at the deadline and rejects late changes', function ()
     $attempt = MockTestAttempt::query()->sole();
     $path = "/mock-tests/attempts/{$attempt->id}";
     $this->putJson("$path/answers/1", ['option_key' => '2'])->assertOk();
+    $this->putJson("$path/answers/2", ['option_key' => '1'])->assertOk();
     $this->travel(1)->minutes();
-    $this->putJson("$path/answers/2", ['option_key' => '2'])->assertOk()->assertJsonPath('finished', true);
+    $this->putJson("$path/answers/3", ['option_key' => '2'])->assertOk()->assertJsonPath('finished', true);
     $this->get($path)->assertInertia(fn (Assert $page) => $page
         ->component('customer/mock-tests/complete')
-        ->where('attempt.score', 1)->where('attempt.answered_count', 1)
-        ->where('attempt.question_count', 2)->where('attempt.timed_out', true));
+        ->where('attempt.score', 1)->where('attempt.answered_count', 2)
+        ->where('attempt.question_count', 3)->where('attempt.timed_out', true)
+        ->where('review.1.status', 'incorrect')
+        ->where('review.1.selected.label', 'A')
+        ->where('review.1.correct.label', 'B')
+        ->where('review.2.status', 'skipped')
+        ->where('review.2.selected', null));
     expect($attempt->fresh()->submitted_at->toISOString())->toBe($attempt->expires_at->toISOString());
 });

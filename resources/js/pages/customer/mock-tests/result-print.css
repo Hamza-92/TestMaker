@@ -1,0 +1,54 @@
+@media print {
+    body:has([data-mock-test-result]) {
+        background: white !important;
+    }
+
+    body:has([data-mock-test-result])
+        :is(
+            [data-customer-sidebar],
+            [data-customer-header],
+            [data-customer-content] > :not([data-mock-test-result])
+        ) {
+        display: none !important;
+    }
+
+    body:has([data-mock-test-result])
+        :is(
+            [data-customer-layout],
+            [data-customer-main],
+            [data-customer-content]
+        ) {
+        display: block !important;
+        height: auto !important;
+        min-height: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        background: white !important;
+    }
+
+    [data-mock-test-result] {
+        max-width: none !important;
+        padding: 0 !important;
+        color: #0f172a;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    [data-mock-test-result] .text-muted-foreground {
+        color: #475569 !important;
+    }
+
+    [data-mock-test-result] .bg-card {
+        background-color: white !important;
+    }
+
+    [data-mock-test-result-card],
+    [data-mock-test-answer] {
+        break-inside: avoid;
+        box-shadow: none !important;
+    }
+
+    [data-mock-test-answer-grid] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

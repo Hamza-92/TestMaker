@@ -139,10 +139,14 @@ class MockTestAttemptController extends Controller
         if ($attempt->submitted_at !== null) {
             return Inertia::render('customer/mock-tests/complete', [
                 'attempt' => $details + [
+                    'school_name' => $attempt->school_name,
+                    'parent_whatsapp' => $attempt->parent_whatsapp,
+                    'submitted_at' => $attempt->submitted_at->toISOString(),
                     'answered_count' => count($attempt->answers),
                     'score' => $attempt->score,
                     'timed_out' => $attempt->timed_out,
                 ],
+                'review' => $this->answerReview($attempt),
             ]);
         }
 
@@ -195,6 +199,28 @@ class MockTestAttemptController extends Controller
         });
 
         return response()->json(['finished' => true]);
+    }
+
+    private function answerReview(MockTestAttempt $attempt): array
+    {
+        $answers = $attempt->answers;
+
+        return array_map(function (array $question, int $index) use ($answers): array {
+            $number = $index + 1;
+            $payload = $question['payload'];
+            $options = collect($payload['options'])->keyBy('key');
+            $marked = $answers[$number] ?? null;
+            $correct = $question['correct_option_key'];
+
+            return [
+                'number' => $number,
+                'prompt_en' => $payload['prompt_en'],
+                'prompt_ur' => $payload['prompt_ur'],
+                'status' => $marked === null ? 'skipped' : ($marked === $correct ? 'correct' : 'incorrect'),
+                'correct' => $options->get($correct),
+                'selected' => $marked === null ? null : $options->get($marked),
+            ];
+        }, $attempt->questions, array_keys($attempt->questions));
     }
 
     private function lockedAttempt(Request $request, string $attempt): MockTestAttempt

@@ -8,7 +8,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { QuestionContent } from '../papers/paper-layouts/questions/question-content';
+import { BilingualContent } from './mock-test-content';
 
 type Answers = Record<number, string>;
 
@@ -38,7 +38,6 @@ interface Attempt {
     remaining_seconds: number | null;
 }
 
-const urduFont = "[font-family:'Jameel_Noori_Nastaleeq',serif]";
 const focusStyle =
     'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
 
@@ -50,50 +49,6 @@ function timerLabel(seconds: number): string {
     return (hours > 0 ? [hours, minutes, remainder] : [minutes, remainder])
         .map((value) => String(value).padStart(2, '0'))
         .join(':');
-}
-
-function BilingualContent({
-    english,
-    urdu,
-    prompt = false,
-}: {
-    english: string | null;
-    urdu: string | null;
-    prompt?: boolean;
-}) {
-    const hasUrduTitle = english !== null && /\p{Script=Arabic}/u.test(english);
-
-    return (
-        <span
-            className={cn(
-                'block min-w-0 space-y-1 break-words',
-                !prompt && 'text-sm',
-            )}
-        >
-            {english && (
-                <span
-                    dir="auto"
-                    lang={hasUrduTitle ? 'ur' : undefined}
-                    className={cn('block text-left', hasUrduTitle && urduFont)}
-                >
-                    <QuestionContent as="span" value={english} />
-                </span>
-            )}
-            {urdu && urdu !== english && (
-                <span
-                    lang="ur"
-                    dir="rtl"
-                    className={cn(
-                        'block text-start leading-loose',
-                        urduFont,
-                        prompt ? 'text-xl' : 'text-lg',
-                    )}
-                >
-                    <QuestionContent as="span" value={urdu} />
-                </span>
-            )}
-        </span>
-    );
 }
 
 export default function MockTestAttempt({
