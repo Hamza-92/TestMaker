@@ -261,7 +261,12 @@ class PaperController extends Controller
             $key = data_get($data, 'paper_data.paper.id');
             $key = is_string($key) && $key !== '' ? $key : (string) str()->uuid();
             SubscriptionQuestionQuota::charge(
-                auth()->user(), $key, $count,
+                auth()->user(), $key, $count, [
+                    'source' => 'paper_save',
+                    'name' => $data['name'],
+                    'class_name' => $data['class_name'] ?? null,
+                    'subject' => $data['subject'] ?? null,
+                ],
             );
 
             $usage = DB::table('subscription_question_usages')->where('generation_key', $key)->first();
@@ -280,7 +285,7 @@ class PaperController extends Controller
             );
 
             return $paper;
-        });
+        }, attempts: 3);
 
         return response()->json([
             'id' => $paper->id,

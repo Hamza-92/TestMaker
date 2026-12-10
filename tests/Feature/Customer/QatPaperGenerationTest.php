@@ -41,6 +41,7 @@ test('QAT paper generation uses only selected monthly chapters and saves a print
         'started_at' => now()->subDay(), 'duration' => 30, 'expired_at' => now()->addDays(29),
         'status' => 'active', 'created_by' => $admin->id, 'access_scope' => [],
         'allow_qat_tests' => true,
+        'is_question_based' => true, 'allowed_questions' => 50, 'remaining_questions' => 50,
     ]);
     $type = QuestionType::create([
         'name' => 'QAT MCQ', 'heading_en' => 'Choose the answer', 'heading_ur' => 'درست جواب منتخب کریں',
@@ -171,6 +172,15 @@ test('QAT paper generation uses only selected monthly chapters and saves a print
     ])->assertCreated();
     $previewId = basename($generation->json('preview_url'));
     expect(QatPaper::query()->count())->toBe(0);
+    $this->get(route('customer.question-usage'))->assertOk()->assertInertia(fn ($page) => $page
+        ->component('customer/question-usage-history')
+        ->where('questionsUsed', 1)
+        ->has('entries.data', 1)
+        ->where('entries.data.0.source', 'qat_generation')
+        ->where('entries.data.0.paper_name', 'Monthly QAT')
+        ->where('entries.data.0.class_name', 'Class 5')
+        ->where('entries.data.0.subject', 'English')
+        ->where('entries.data.0.pattern', 'Source'));
     $this->actingAs($school)->get(route('customer.qat.previews.show', $previewId))
         ->assertOk()->assertInertia(fn ($page) => $page
         ->component('customer/qat/paper')

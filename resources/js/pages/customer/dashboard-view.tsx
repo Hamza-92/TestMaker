@@ -49,6 +49,7 @@ interface Props {
         papers_generated: number;
         saved_papers: number;
         questions_used: number;
+        question_usage_url: string;
         active_teachers: number;
         drafts: number;
         total_teachers: number;
@@ -738,6 +739,7 @@ export default function CustomerDashboard({
             label: 'Questions Used',
             value: stats.questions_used,
             detail: 'Across generated papers',
+            href: stats.question_usage_url,
             icon: FileTextIcon,
             tone: 'bg-amber-500 text-white',
             accent: '#f59e0b',
@@ -877,6 +879,7 @@ export default function CustomerDashboard({
                                         label,
                                         value,
                                         detail,
+                                        href,
                                         icon: Icon,
                                         tone,
                                         accent,
@@ -887,7 +890,10 @@ export default function CustomerDashboard({
                                         key={label}
                                         padding="sm"
                                         interactive
-                                        className="tm-appear min-w-0"
+                                        className={cn(
+                                            'tm-appear min-w-0',
+                                            href && 'relative',
+                                        )}
                                         style={
                                             {
                                                 '--tm-accent': accent,
@@ -914,6 +920,13 @@ export default function CustomerDashboard({
                                             </div>
                                         </div>
                                         <p className="hidden">{detail}</p>
+                                        {href && (
+                                            <Link
+                                                href={href}
+                                                className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                                                aria-label="View question usage history"
+                                            />
+                                        )}
                                     </Card>
                                 ),
                             )}

@@ -26,7 +26,7 @@ final class QatPaperBuilder
             ->where('subject.status', true)
             ->where('class.status', true)
             ->first([
-                'subject.id', 'subject.subject_name', 'subject.subject_id', 'subject.source_pattern_id',
+                'subject.id', 'subject.subject_name', 'subject.subject_id', 'subject.source_pattern_id', 'subject.source_pattern_name',
                 'class.id as class_id', 'class.name as class_name', 'class.source_class_id',
                 'catalogue.academic_year', 'source_subject.name_ur as subject_name_ur',
             ]);

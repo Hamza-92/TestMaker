@@ -135,10 +135,7 @@ class User extends Authenticatable
             return $request->attributes->get($cacheKey);
         }
 
-        $subscription = $owner->subscriptions()
-            ->where('status', 'active')
-            ->latest('started_at')
-            ->first();
+        $subscription = $owner->activeSubscription()->first();
 
         $request?->attributes->set($cacheKey, $subscription);
 
@@ -180,7 +177,8 @@ class User extends Authenticatable
     /** Active subscription. */
     public function activeSubscription(): HasMany
     {
-        return $this->subscriptions()->where('status', 'active');
+        return $this->subscriptions()->where('status', 'active')
+            ->latest('started_at')->orderByDesc('id');
     }
 
     public function subscriptions(): HasMany
