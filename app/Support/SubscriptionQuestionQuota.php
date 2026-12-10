@@ -49,7 +49,7 @@ class SubscriptionQuestionQuota
         ];
     }
 
-    private static function remaining(Subscription $subscription): int
+    public static function remaining(Subscription $subscription): int
     {
         return max(0, min((int) $subscription->allowed_questions, (int) ($subscription->remaining_questions ?? $subscription->allowed_questions)));
     }

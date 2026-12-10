@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Support\CustomerAccess;
 use App\Support\CustomerPaymentAccess;
 use App\Support\SubscriptionAccess;
+use App\Support\SubscriptionQuestionQuota;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -266,6 +267,7 @@ class CustomerSubscriptionController extends Controller
                 'name' => $subscription->name,
                 'amount' => (string) $subscription->amount,
                 'allowed_questions' => $subscription->allowed_questions,
+                'remaining_questions' => $subscription->is_question_based ? SubscriptionQuestionQuota::remaining($subscription) : null,
                 'started_at' => $subscription->started_at?->toDateString(),
                 'expired_at' => $subscription->expired_at?->toDateString(),
                 'payment_due_date' => $subscription->payment_due_date?->toDateString(),
@@ -300,6 +302,10 @@ class CustomerSubscriptionController extends Controller
             'allowed_questions' => [
                 Rule::requiredIf(fn () => $request->boolean('is_question_based')),
                 'nullable', 'integer', 'min:0',
+            ],
+            'remaining_questions' => [
+                Rule::excludeIf(fn () => ! $request->boolean('is_question_based')),
+                'nullable', 'integer', 'min:0', 'lte:allowed_questions',
             ],
             'started_at' => ['required', 'date'],
             'duration' => ['nullable', 'integer', 'min:1'],
@@ -357,9 +363,10 @@ class CustomerSubscriptionController extends Controller
             $subscription = Subscription::query()->lockForUpdate()->findOrFail($subscription->id);
             $isQuestionBased = $validated['is_question_based'] ?? false;
             $newAllowed = $isQuestionBased ? (int) $validated['allowed_questions'] : null;
-            $usedQuestions = $subscription->is_question_based
-                ? max(0, (int) $subscription->allowed_questions - (int) ($subscription->remaining_questions ?? $subscription->allowed_questions))
-                : 0;
+            $oldBalance = $subscription->is_question_based ? SubscriptionQuestionQuota::remaining($subscription) : null;
+            $usedQuestions = $oldBalance === null ? 0 : (int) $subscription->allowed_questions - $oldBalance;
+            $newBalance = $newAllowed === null ? null : (int) ($validated['remaining_questions'] ?? max(0, $newAllowed - $usedQuestions));
+            $balanceChanged = $oldBalance !== $newBalance;
             $subscription->update([
                 'name' => $validated['name'],
                 'pattern_access' => $summaryIds['pattern_access'],
@@ -373,7 +380,7 @@ class CustomerSubscriptionController extends Controller
                 'max_teachers' => ($validated['allow_teachers'] ?? false) ? ($validated['max_teachers'] ?? null) : null,
                 'is_question_based' => $isQuestionBased,
                 'allowed_questions' => $newAllowed,
-                'remaining_questions' => $newAllowed === null ? null : max(0, $newAllowed - $usedQuestions),
+                'remaining_questions' => $newBalance,
                 'amount' => $validated['amount'],
                 'started_at' => $startedAt,
                 'duration' => $duration,
@@ -385,7 +392,7 @@ class CustomerSubscriptionController extends Controller
             AuditLog::record(
                 model: $subscription,
                 event: AuditEvent::Updated,
-                oldValues: $oldValues,
+                oldValues: $balanceChanged ? $oldValues + ['remaining_questions' => $oldBalance] : $oldValues,
                 newValues: [
                     'name' => $subscription->name,
                     'amount' => (string) $subscription->amount,
@@ -397,9 +404,11 @@ class CustomerSubscriptionController extends Controller
                     'access_scope' => $subscription->access_scope,
                     'allow_subjective_answers' => (bool) $subscription->allow_subjective_answers,
                     'allow_qat_tests' => (bool) $subscription->allow_qat_tests,
-                ],
+                ] + ($balanceChanged ? ['remaining_questions' => $newBalance] : []),
                 actor: auth()->user(),
-                notes: 'Subscription updated.',
+                notes: $balanceChanged
+                    ? 'Remaining questions changed from '.($oldBalance ?? 'none').' to '.($newBalance ?? 'none').'.'
+                    : 'Subscription updated.',
             );
         });
 
