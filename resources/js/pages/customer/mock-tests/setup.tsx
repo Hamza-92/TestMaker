@@ -58,29 +58,29 @@ export default function MockTestSetup({
     const [studentName, setStudentName] = useState('');
     const [source, setSource] = useState('');
     const [mode, setMode] = useState<(typeof modes)[number]['value']>('timed');
-    const [questionValue, setQuestionValue] = useState(
-        String(Math.min(10, chapter.question_count)),
+    const [countChoice, setCountChoice] = useState<number | 'all'>(
+        chapter.question_count <= 10 ? 'all' : 10,
     );
     const [customDuration, setCustomDuration] = useState<string | null>(null);
 
     const selectedSource = sources.find((option) => option.value === source);
     const available = selectedSource?.question_count ?? chapter.question_count;
-    const presets = [5, 10, 15, 20].filter((count) => count < available);
-    const questionCount = Number(questionValue);
-    const hasValidCount =
-        Number.isSafeInteger(questionCount) &&
-        questionCount >= 1 &&
-        questionCount <= available;
+    const counts = [
+        ...[10, 15, 20].filter((count) => count < available),
+        available,
+    ];
+    const questionCount =
+        countChoice === 'all' ? available : Math.min(countChoice, available);
     const isTimed = mode === 'timed';
-    const duration = customDuration ?? (hasValidCount ? questionValue : '');
+    const duration = customDuration ?? String(questionCount);
     const minutes = Number(duration);
     const hasValidTime = Number.isSafeInteger(minutes) && minutes >= 1;
     const titleIsUrdu = /\p{Script=Arabic}/u.test(chapter.name);
 
     const summary = [
         ['Question source', selectedSource?.label ?? 'All questions'],
-        ['Questions', hasValidCount ? questionCount : '—'],
-        ['Total marks', hasValidCount ? questionCount : '—'],
+        ['Questions', questionCount],
+        ['Total marks', questionCount],
         [
             'Time limit',
             !isTimed ? 'No time limit' : hasValidTime ? minutes + ' min' : '—',
@@ -192,29 +192,17 @@ export default function MockTestSetup({
                             Test configuration
                         </h2>
 
-                        <div className="grid items-start gap-4 sm:grid-cols-2">
-                            <label className="block space-y-1.5">
+                        <div className="space-y-4">
+                            <label className="block max-w-sm space-y-1.5">
                                 <span className="block text-sm font-medium">
                                     Question source
                                 </span>
                                 <select
                                     name="question_source"
                                     value={source}
-                                    onChange={(event) => {
-                                        const value = event.target.value;
-                                        const limit =
-                                            sources.find(
-                                                (option) =>
-                                                    option.value === value,
-                                            )?.question_count ??
-                                            chapter.question_count;
-
-                                        setSource(value);
-
-                                        if (questionCount > limit) {
-                                            setQuestionValue(String(limit));
-                                        }
-                                    }}
+                                    onChange={(event) =>
+                                        setSource(event.target.value)
+                                    }
                                     className={cn(
                                         'h-11 w-full rounded-md border border-input bg-background px-3 text-sm',
                                         focusStyle,
@@ -234,67 +222,56 @@ export default function MockTestSetup({
                                     ))}
                                 </select>
                             </label>
-                            <label className="block space-y-1.5">
-                                <span className="block text-sm font-medium">
+                            <fieldset className="min-w-0">
+                                <legend className="mb-2 text-sm font-medium">
                                     Number of questions
-                                </span>
-                                <Input
-                                    name="question_count"
-                                    type="number"
-                                    inputMode="numeric"
-                                    min={1}
-                                    max={available}
-                                    step={1}
-                                    value={questionValue}
-                                    onChange={(event) =>
-                                        setQuestionValue(event.target.value)
-                                    }
-                                    aria-describedby="question-limit"
-                                    aria-invalid={
-                                        questionValue !== '' && !hasValidCount
-                                    }
-                                    required
-                                    className="h-11"
-                                />
-                            </label>
-                        </div>
-
-                        <p
-                            id="question-limit"
-                            className="mt-2 text-sm text-muted-foreground"
-                        >
-                            {available}{' '}
-                            {available === 1
-                                ? 'question available'
-                                : 'questions available'}{' '}
-                            · 1 mark per question
-                        </p>
-                        <div
-                            aria-label="Question count presets"
-                            role="group"
-                            className="mt-3 flex flex-wrap gap-2"
-                        >
-                            {[...presets, available].map((count) => (
-                                <button
-                                    key={count}
-                                    type="button"
-                                    aria-pressed={count === questionCount}
-                                    onClick={() =>
-                                        setQuestionValue(String(count))
-                                    }
-                                    className={cn(
-                                        'min-h-11 min-w-11 rounded-lg border px-3 text-sm font-medium transition-colors',
-                                        count === questionCount
-                                            ? selectionStyle
-                                            : 'hover:bg-muted/50',
-                                        focusStyle,
-                                    )}
-                                >
-                                    {count === available
-                                        ? 'All ' + count
-                                        : count}
-                                </button>
-                            ))}
+                                </legend>
+                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                    {counts.map((count) => (
+                                        <label
+                                            key={count}
+                                            className="relative cursor-pointer"
+                                        >
+                                            <input
+                                                type="radio"
+                                                name="question_count"
+                                                value={count}
+                                                checked={
+                                                    count === questionCount
+                                                }
+                                                onChange={() =>
+                                                    setCountChoice(
+                                                        count === available
+                                                            ? 'all'
+                                                            : count,
+                                                    )
+                                                }
+                                                className="peer sr-only"
+                                            />
+                                            <span
+                                                className={cn(
+                                                    'flex h-full min-h-16 flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-600',
+                                                    count === questionCount
+                                                        ? selectionStyle
+                                                        : 'hover:bg-muted/50',
+                                                )}
+                                            >
+                                                <span className="text-lg font-semibold tabular-nums">
+                                                    {count}
+                                                </span>
+                                                <span className="text-xs text-muted-foreground">
+                                                    {count === available &&
+                                                    counts.length > 1
+                                                        ? 'All questions'
+                                                        : count === 1
+                                                          ? 'question'
+                                                          : 'questions'}
+                                                </span>
+                                            </span>
+                                        </label>
+                                    ))}
+                                </div>
+                            </fieldset>
                         </div>
 
                         <fieldset className="mt-5 min-w-0 border-t pt-4">
@@ -360,7 +337,6 @@ export default function MockTestSetup({
                                                     event.target.value,
                                                 )
                                             }
-                                            aria-describedby="suggested-time"
                                             aria-invalid={
                                                 duration !== '' && !hasValidTime
                                             }
@@ -382,13 +358,6 @@ export default function MockTestSetup({
                                             Use suggested time
                                         </button>
                                     )}
-                                    <p
-                                        id="suggested-time"
-                                        className="w-full text-sm text-muted-foreground"
-                                    >
-                                        Suggested time is one minute per
-                                        question.
-                                    </p>
                                 </div>
                             )}
                         </fieldset>
