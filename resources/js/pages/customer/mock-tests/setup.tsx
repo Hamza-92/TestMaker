@@ -1,12 +1,14 @@
-import { Head, Link } from '@inertiajs/react';
+import { Form, Head, Link, useFormContext } from '@inertiajs/react';
 import {
     ArrowLeftIcon,
+    ArrowRightIcon,
     BookOpenIcon,
     LayersIcon,
     TimerIcon,
     UserRoundIcon,
 } from 'lucide-react';
 import { useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
@@ -44,6 +46,9 @@ interface SetupProps {
     };
     source_options: QuestionSource[];
     chapters_url: string;
+    start_url: string;
+    start_token: string;
+    max_duration_minutes: number;
 }
 
 export default function MockTestSetup({
@@ -51,6 +56,9 @@ export default function MockTestSetup({
     chapter,
     source_options: sources,
     chapters_url: chaptersUrl,
+    start_url: startUrl,
+    start_token: startToken,
+    max_duration_minutes: maxDuration,
 }: SetupProps) {
     const [studentName, setStudentName] = useState('');
     const [source, setSource] = useState('');
@@ -69,7 +77,8 @@ export default function MockTestSetup({
     const questionCount =
         countChoice === 'all' ? available : Math.min(countChoice, available);
     const isTimed = mode === 'timed';
-    const duration = customDuration ?? String(questionCount);
+    const duration =
+        customDuration ?? String(Math.min(questionCount, maxDuration));
     const minutes = Number(duration);
     const hasValidTime = Number.isSafeInteger(minutes) && minutes >= 1;
 
@@ -104,7 +113,13 @@ export default function MockTestSetup({
                 </h1>
             </header>
 
-            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,0.46fr)] lg:gap-6">
+            <Form
+                action={startUrl}
+                method="post"
+                disableWhileProcessing
+                className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,0.46fr)] lg:gap-6"
+            >
+                <input type="hidden" name="start_token" value={startToken} />
                 <div className="min-w-0 space-y-5">
                     <section
                         aria-labelledby="student-details"
@@ -327,6 +342,7 @@ export default function MockTestSetup({
                                             type="number"
                                             inputMode="numeric"
                                             min={1}
+                                            max={maxDuration}
                                             step={1}
                                             value={duration}
                                             onChange={(event) =>
@@ -406,8 +422,34 @@ export default function MockTestSetup({
                             </div>
                         ))}
                     </dl>
+                    <StartTest />
                 </aside>
-            </div>
+            </Form>
+        </div>
+    );
+}
+
+function StartTest() {
+    const form = useFormContext();
+    const errors = Object.values(form?.errors ?? {});
+
+    return (
+        <div className="space-y-3 border-t px-4 py-4 sm:px-6">
+            {errors.length > 0 && (
+                <ul role="alert" className="space-y-1 text-sm text-destructive">
+                    {errors.map((error, index) => (
+                        <li key={index}>{error}</li>
+                    ))}
+                </ul>
+            )}
+            <Button
+                type="submit"
+                disabled={form?.processing}
+                className="min-h-11 w-full bg-brand-700 text-white hover:bg-brand-800"
+            >
+                {form?.processing ? 'Starting…' : 'Start test'}
+                <ArrowRightIcon aria-hidden="true" />
+            </Button>
         </div>
     );
 }

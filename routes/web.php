@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Customer\ActivityController;
 use App\Http\Controllers\Customer\AnnouncementController as CustomerAnnouncementController;
 use App\Http\Controllers\Customer\GeneratePaperController;
+use App\Http\Controllers\Customer\MockTestAttemptController;
 use App\Http\Controllers\Customer\MockTestPickerController;
 use App\Http\Controllers\Customer\OnlineTestAttemptController;
 use App\Http\Controllers\Customer\OnlineTestController;
@@ -250,9 +251,13 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
             Route::delete('templates/{template}', [PaperTemplateController::class, 'destroy'])->name('customer.templates.destroy');
         });
 
-        Route::get('mock-tests', MockTestPickerController::class)
-            ->middleware('teacher.feature:manage_online_tests')
-            ->name('customer.mock-tests.index');
+        Route::prefix('mock-tests')->name('customer.mock-tests.')->middleware('teacher.feature:manage_online_tests')->group(function () {
+            Route::get('/', MockTestPickerController::class)->name('index');
+            Route::post('chapters/{chapter}/attempts', [MockTestAttemptController::class, 'store'])->whereNumber('chapter')->name('attempts.store');
+            Route::get('attempts/{attempt}', [MockTestAttemptController::class, 'show'])->whereUuid('attempt')->name('attempts.show');
+            Route::put('attempts/{attempt}/answers/{number}', [MockTestAttemptController::class, 'answer'])->whereUuid('attempt')->whereNumber('number')->name('attempts.answer');
+            Route::post('attempts/{attempt}/submit', [MockTestAttemptController::class, 'submit'])->whereUuid('attempt')->name('attempts.submit');
+        });
 
         Route::middleware(['school.feature:allow_online_mcq_tests', 'teacher.feature:manage_online_tests'])->group(function () {
             Route::get('online-tests', [OnlineTestController::class, 'index'])->name('customer.online-tests.index');

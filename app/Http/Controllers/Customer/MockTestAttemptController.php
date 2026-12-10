@@ -1,0 +1,239 @@
+<?php
+
+namespace App\Http\Controllers\Customer;
+
+use App\Http\Controllers\Controller;
+use App\Models\MockTestAttempt;
+use App\Models\Question;
+use App\Support\AppUserAccess;
+use App\Support\MockTests\MockTestCatalog;
+use App\Support\OnlineTests\OnlineTestQuestionMapper;
+use App\Support\Questions\QuestionSubmissionCatalog;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class MockTestAttemptController extends Controller
+{
+    public function __construct(private MockTestCatalog $mockTests) {}
+
+    public function store(Request $request, int $chapter, QuestionSubmissionCatalog $catalog): RedirectResponse
+    {
+        $user = $request->user();
+        $access = $this->mockTests->access($user);
+        $chapter = $catalog->activeChapters()
+            ->with(['pattern:id,name', 'schoolClass:id,name', 'subject:id,name_eng'])
+            ->findOrFail($chapter);
+        $curriculum = (int) $chapter->pattern_id;
+        $class = (int) $chapter->class_id;
+        $subject = (int) $chapter->subject_id;
+
+        abort_unless($access === null || (
+            AppUserAccess::allowsSubject($access, $curriculum, $class, $subject)
+            && AppUserAccess::allowsChapter($access, $curriculum, $class, $subject, $chapter->id)
+        ), 404);
+
+        $data = $request->validate([
+            'start_token' => ['required', 'uuid'],
+            'student_name' => ['required', 'string', 'max:255'],
+            'school_name' => ['nullable', 'string', 'max:255'],
+            'parent_whatsapp' => ['nullable', 'string', 'max:32'],
+            'question_source' => ['nullable', Rule::in(Question::sourceValues())],
+            'question_count' => ['required', 'integer', 'min:1'],
+            'mode' => ['required', Rule::in(['timed', 'practice'])],
+            'duration_minutes' => ['exclude_unless:mode,timed', 'required', 'integer', 'min:1', 'max:'.MockTestAttempt::MAX_DURATION_MINUTES],
+        ]);
+
+        $startKey = [
+            'user_id' => $user->id,
+            'start_token' => $data['start_token'],
+        ];
+        $attempt = MockTestAttempt::query()->where($startKey)->first();
+        if ($attempt !== null) {
+            abort_unless($attempt->chapter_id === $chapter->id, 404);
+
+            return redirect()->route('customer.mock-tests.attempts.show', $attempt);
+        }
+
+        $questionCount = (int) $data['question_count'];
+        $source = $data['question_source'] ?? null;
+        $pool = $this->mockTests->eligibleQuestions([$chapter->id], $curriculum, $class, $subject, $access, includePrompts: true)
+            ->filter(fn (Question $question) => $source === null || Question::normalizeSource($question->source) === $source);
+
+        // Keep a uniform sample without buffering the entire chapter in memory.
+        $selected = [];
+        $seen = 0;
+        foreach ($pool as $question) {
+            $slot = $seen < $questionCount ? $seen : random_int(0, $seen);
+            if ($slot < $questionCount) {
+                $selected[$slot] = $question;
+            }
+            $seen++;
+        }
+        if (count($selected) !== $questionCount) {
+            throw ValidationException::withMessages([
+                'question_count' => $seen === 0
+                    ? 'This source has no questions available for the selected chapter.'
+                    : "Only {$seen} questions are available. Choose a smaller count.",
+            ]);
+        }
+
+        shuffle($selected);
+        $questions = collect($selected)->map(
+            fn (Question $question, int $index) => OnlineTestQuestionMapper::snapshot($question, $index + 1)
+        )->all();
+
+        $attempt = MockTestAttempt::query()->firstOrCreate($startKey, [
+            'chapter_id' => $chapter->id,
+            'student_name' => $data['student_name'],
+            'school_name' => $data['school_name'] ?? null,
+            'parent_whatsapp' => $data['parent_whatsapp'] ?? null,
+            'mode' => $data['mode'],
+            'question_source' => $source,
+            'context' => [
+                'curriculum_id' => $curriculum,
+                'class_id' => $class,
+                'subject_id' => $subject,
+                'chapter_id' => $chapter->id,
+                'curriculum' => $chapter->pattern->name,
+                'class' => $chapter->schoolClass->name,
+                'subject' => $chapter->subject->name_eng,
+                'chapter' => $chapter->name,
+                'chapter_ur' => $chapter->name_ur,
+                'chapter_number' => $chapter->chapter_number,
+            ],
+            'questions' => $questions,
+            'answers' => [],
+            'expires_at' => $data['mode'] === 'timed' ? now()->addMinutes((int) $data['duration_minutes']) : null,
+        ]);
+        abort_unless($attempt->chapter_id === $chapter->id, 404);
+
+        return redirect()->route('customer.mock-tests.attempts.show', $attempt);
+    }
+
+    public function show(Request $request, string $attempt): Response
+    {
+        $attempt = DB::transaction(function () use ($request, $attempt) {
+            $record = $this->lockedAttempt($request, $attempt);
+            if ($record->expires_at?->lte(now())) {
+                $this->finish($record);
+            }
+
+            return $record;
+        });
+
+        Inertia::encryptHistory();
+
+        $details = [
+            'student_name' => $attempt->student_name,
+            'context' => $attempt->context,
+            'mode' => $attempt->mode,
+            'question_count' => count($attempt->questions),
+        ];
+
+        if ($attempt->submitted_at !== null) {
+            return Inertia::render('customer/mock-tests/complete', [
+                'attempt' => $details + [
+                    'answered_count' => count($attempt->answers),
+                    'score' => $attempt->score,
+                    'timed_out' => $attempt->timed_out,
+                ],
+            ]);
+        }
+
+        return Inertia::render('customer/mock-tests/attempt', [
+            'attempt' => $details + [
+                'answers' => (object) $attempt->answers,
+                'remaining_seconds' => $attempt->expires_at === null
+                    ? null
+                    : max(0, (int) ceil(now()->diffInSeconds($attempt->expires_at, false))),
+            ],
+            'questions' => array_map(fn (array $question) => $question['payload'], $attempt->questions),
+            'attempt_url' => route('customer.mock-tests.attempts.show', $attempt, false),
+        ]);
+    }
+
+    public function answer(Request $request, string $attempt, int $number): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $attempt, $number) {
+            $record = $this->lockedAttempt($request, $attempt);
+            if ($record->expires_at?->lte(now())) {
+                $this->finish($record);
+            }
+            if ($record->submitted_at !== null) {
+                return response()->json(['finished' => true]);
+            }
+
+            $question = $record->questions[$number - 1] ?? null;
+            abort_unless($question, 404);
+            $data = $request->validate([
+                'option_key' => ['present', 'nullable', 'string', Rule::in(array_column($question['payload']['options'], 'key'))],
+            ]);
+
+            $answers = $record->answers;
+            if ($data['option_key'] === null) {
+                unset($answers[$number]);
+            } else {
+                $answers[$number] = $data['option_key'];
+            }
+            $record->update(['answers' => $answers]);
+
+            return response()->json(['finished' => false, 'answers' => (object) $answers]);
+        });
+    }
+
+    public function submit(Request $request, string $attempt): JsonResponse
+    {
+        DB::transaction(function () use ($request, $attempt): void {
+            $record = $this->lockedAttempt($request, $attempt);
+            $this->finish($record);
+        });
+
+        return response()->json(['finished' => true]);
+    }
+
+    private function lockedAttempt(Request $request, string $attempt): MockTestAttempt
+    {
+        $user = $request->user();
+        $record = MockTestAttempt::query()->where('user_id', $user->id)->whereKey($attempt)->lockForUpdate()->firstOrFail();
+        if ($user->isTeacher()) {
+            $access = $this->mockTests->access($user);
+            $scope = $record->context;
+            abort_unless(
+                AppUserAccess::allowsSubject($access, $scope['curriculum_id'], $scope['class_id'], $scope['subject_id'])
+                && AppUserAccess::allowsChapter($access, $scope['curriculum_id'], $scope['class_id'], $scope['subject_id'], $scope['chapter_id']),
+                404,
+            );
+        }
+
+        return $record;
+    }
+
+    private function finish(MockTestAttempt $attempt): void
+    {
+        if ($attempt->submitted_at !== null) {
+            return;
+        }
+
+        $questions = $attempt->questions;
+        $score = 0;
+        foreach ($attempt->answers as $number => $key) {
+            if (($questions[$number - 1]['correct_option_key'] ?? null) === $key) {
+                $score++;
+            }
+        }
+
+        $now = now();
+        $timedOut = $attempt->expires_at !== null && $attempt->expires_at->lte($now);
+        $attempt->update([
+            'score' => $score,
+            'timed_out' => $timedOut,
+            'submitted_at' => $timedOut ? $attempt->expires_at : $now,
+        ]);
+    }
+}

@@ -3,6 +3,7 @@
 use App\Enums\AccountType;
 use App\Enums\UserType;
 use App\Models\Chapter;
+use App\Models\MockTestAttempt;
 use App\Models\Pattern;
 use App\Models\Question;
 use App\Models\QuestionType;
@@ -13,6 +14,7 @@ use App\Models\User;
 use App\Support\Questions\QuestionTypeSchemaRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
@@ -130,8 +132,122 @@ it('applies teacher permissions and rejects direct links outside their curriculu
     $this->actingAs($teacher)->get('/mock-tests')->assertOk()
         ->assertInertia(fn (Assert $page) => $page->has('options', 0));
     $this->get($this->path)->assertNotFound();
+    $this->post("/mock-tests/chapters/{$this->chapter->id}/attempts")->assertNotFound();
 
     $teacher->update(['access_scope' => null]);
     $this->actingAs($teacher)->get($this->path)->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('stage', 'chapter')->has('options', 2));
+});
+
+function mockAttemptQuestion(Chapter $chapter, string $source = Question::SOURCE_EXERCISE): Question
+{
+    $type = QuestionType::firstOrCreate(['name' => 'Mock MCQ'], [
+        'heading_en' => 'Choose an answer',
+        'is_objective' => true,
+        'schema_key' => QuestionTypeSchemaRegistry::OBJECTIVE_MCQ,
+        'status' => 1,
+    ]);
+    $question = Question::create([
+        'chapter_id' => $chapter->id,
+        'question_type_id' => $type->id,
+        'statement_en' => 'What is 2 + 2?',
+        'statement_ur' => 'دو اور دو کتنے ہیں؟',
+        'status' => 1,
+        'source' => $source,
+    ]);
+    $question->options()->createMany([
+        ['text_en' => '3', 'is_correct' => false, 'sort_order' => 1],
+        ['text_en' => '4', 'is_correct' => true, 'sort_order' => 2],
+    ]);
+
+    return $question;
+}
+
+it('starts a source-filtered practice attempt, saves answers across reloads and submits once', function () {
+    mockAttemptQuestion($this->chapter, Question::SOURCE_EXERCISE);
+    $picked = mockAttemptQuestion($this->chapter, 'Past Papers');
+    $start = "/mock-tests/chapters/{$this->chapter->id}/attempts";
+    $configuration = [
+        'start_token' => (string) Str::uuid(),
+        'student_name' => 'Test Student',
+        'school_name' => 'Test School',
+        'parent_whatsapp' => '03001234567',
+        'mode' => 'practice',
+        'question_source' => Question::SOURCE_PAST_PAPER,
+        'question_count' => 1,
+    ];
+
+    $this->actingAs($this->customer);
+    $this->postJson($start, array_replace($configuration, ['question_count' => 2]))
+        ->assertUnprocessable()->assertJsonValidationErrors('question_count');
+    $this->post($start, $configuration)->assertRedirect();
+
+    $attempt = MockTestAttempt::query()->sole();
+    $path = "/mock-tests/attempts/{$attempt->id}";
+    expect($attempt->expires_at)->toBeNull()
+        ->and($attempt->questions[0]['question_id'])->toBe($picked->id)
+        ->and($attempt->getRawOriginal('parent_whatsapp'))->not->toBe($configuration['parent_whatsapp']);
+    $this->post($start, $configuration)->assertRedirect($path);
+    expect(MockTestAttempt::query()->count())->toBe(1);
+
+    $picked->delete();
+    $this->get($path)->assertInertia(fn (Assert $page) => $page
+        ->component('customer/mock-tests/attempt')
+        ->where('attempt.remaining_seconds', null)
+        ->where('questions.0.prompt_en', 'What is 2 + 2?')
+        ->where('questions.0.prompt_ur', 'دو اور دو کتنے ہیں؟')
+        ->missing('questions.0.correct_option_key')
+        ->missing('questions.0.options.0.is_correct')
+        ->missing('attempt.parent_whatsapp'));
+
+    $this->putJson("$path/answers/1", ['option_key' => '99'])
+        ->assertUnprocessable()->assertJsonValidationErrors('option_key');
+    $this->putJson("$path/answers/2", ['option_key' => '2'])->assertNotFound();
+    $this->putJson("$path/answers/1", ['option_key' => '1'])->assertOk()->assertJsonPath('answers.1', '1');
+    $this->putJson("$path/answers/1", ['option_key' => null])->assertOk()->assertJsonMissingPath('answers.1');
+    $this->putJson("$path/answers/1", ['option_key' => '2'])->assertOk();
+    $this->get($path)->assertInertia(fn (Assert $page) => $page->where('attempt.answers.1', '2'));
+
+    $other = User::factory()->create(['user_type' => UserType::Customer, 'account_type' => AccountType::Paid]);
+    $this->actingAs($other)->get($path)->assertNotFound();
+    $this->putJson("$path/answers/1", ['option_key' => '1'])->assertNotFound();
+    $this->postJson("$path/submit")->assertNotFound();
+
+    $this->actingAs($this->customer)->postJson("$path/submit")->assertOk()->assertJsonPath('finished', true);
+    $submitted = $attempt->fresh()->submitted_at->toISOString();
+    $this->putJson("$path/answers/1", ['option_key' => '1'])->assertOk()->assertJsonPath('finished', true);
+    $this->postJson("$path/submit")->assertOk();
+    expect($attempt->fresh()->submitted_at->toISOString())->toBe($submitted);
+    $this->get($path)->assertInertia(fn (Assert $page) => $page
+        ->component('customer/mock-tests/complete')
+        ->where('attempt.score', 1)->where('attempt.answered_count', 1)
+        ->where('attempt.timed_out', false)->missing('questions'));
+});
+
+it('submits saved answers at the deadline and rejects late changes', function () {
+    $this->freezeTime();
+    mockAttemptQuestion($this->chapter);
+    mockAttemptQuestion($this->chapter);
+    $start = "/mock-tests/chapters/{$this->chapter->id}/attempts";
+    $configuration = [
+        'start_token' => (string) Str::uuid(),
+        'student_name' => 'Timed Student',
+        'mode' => 'timed',
+        'question_count' => 2,
+    ];
+
+    $this->actingAs($this->customer)
+        ->postJson($start, $configuration)
+        ->assertUnprocessable()->assertJsonValidationErrors('duration_minutes');
+    $this->post($start, $configuration + ['duration_minutes' => 1])->assertRedirect();
+    $attempt = MockTestAttempt::query()->sole();
+    $path = "/mock-tests/attempts/{$attempt->id}";
+    $this->putJson("$path/answers/1", ['option_key' => '2'])->assertOk();
+    $this->travel(1)->minutes();
+    $this->putJson("$path/answers/2", ['option_key' => '2'])->assertOk()->assertJsonPath('finished', true);
+    $this->get($path)->assertInertia(fn (Assert $page) => $page
+        ->component('customer/mock-tests/complete')
+        ->where('attempt.score', 1)->where('attempt.answered_count', 1)
+        ->where('attempt.question_count', 2)->where('attempt.timed_out', true));
+    expect($attempt->fresh()->submitted_at->toISOString())->toBe($attempt->expires_at->toISOString());
 });

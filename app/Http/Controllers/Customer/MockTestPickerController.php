@@ -2,23 +2,21 @@
 
 namespace App\Http\Controllers\Customer;
 
-use App\Enums\AccountType;
 use App\Http\Controllers\Controller;
 use App\Models\Chapter;
+use App\Models\MockTestAttempt;
 use App\Models\Question;
-use App\Support\AppUserAccess;
-use App\Support\OnlineTests\OnlineTestQuestionMapper;
+use App\Support\MockTests\MockTestCatalog;
 use App\Support\Questions\QuestionSubmissionCatalog;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\LazyCollection;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class MockTestPickerController extends Controller
 {
-    public function __invoke(Request $request, QuestionSubmissionCatalog $catalog): Response
+    public function __invoke(Request $request, QuestionSubmissionCatalog $catalog, MockTestCatalog $mockTests): Response
     {
         $validator = Validator::make($request->query(), [
             'curriculum' => ['required_with:class,subject,chapter', 'integer', 'min:1'],
@@ -28,10 +26,7 @@ class MockTestPickerController extends Controller
         ]);
         abort_if($validator->fails(), 404);
 
-        $user = $request->user();
-        $access = $user->isTeacher() || $user->account_type === AccountType::Trial || $user->activeSchoolSubscription()
-            ? AppUserAccess::resolve($user)
-            : null;
+        $access = $mockTests->access($request->user());
 
         $scopes = collect($catalog->scopes($access, activeOnly: true));
         $selection = [];
@@ -72,7 +67,7 @@ class MockTestPickerController extends Controller
 
             $questionCount = 0;
             $sourceCounts = [];
-            foreach ($this->eligibleQuestions(collect([$chapter]), $curriculum, $class, $subject, $access) as $question) {
+            foreach ($mockTests->eligibleQuestions([$chapterId], $curriculum, $class, $subject, $access) as $question) {
                 $questionCount++;
                 $source = Question::normalizeSource($question->source);
                 if ($source !== null) {
@@ -98,6 +93,9 @@ class MockTestPickerController extends Controller
                         'question_count' => $sourceCounts[$value],
                     ])
                     ->values(),
+                'start_url' => route('customer.mock-tests.attempts.store', ['chapter' => $chapterId], false),
+                'start_token' => (string) Str::uuid(),
+                'max_duration_minutes' => MockTestAttempt::MAX_DURATION_MINUTES,
                 'chapters_url' => route('customer.mock-tests.index', [
                     'curriculum' => $curriculum,
                     'class' => $class,
@@ -107,7 +105,7 @@ class MockTestPickerController extends Controller
         }
 
         $counts = [];
-        foreach ($this->eligibleQuestions($chapters, $curriculum, $class, $subject, $access) as $question) {
+        foreach ($mockTests->eligibleQuestions($chapters->pluck('id')->all(), $curriculum, $class, $subject, $access) as $question) {
             $counts[$question->chapter_id] = ($counts[$question->chapter_id] ?? 0) + 1;
         }
 
@@ -123,25 +121,5 @@ class MockTestPickerController extends Controller
                 'question_count' => $counts[$chapter->id] ?? 0,
             ])->values(),
         ]);
-    }
-
-    private function eligibleQuestions(Collection $chapters, int $curriculum, int $class, int $subject, ?array $access): LazyCollection
-    {
-        if ($chapters->isEmpty()) {
-            return LazyCollection::empty();
-        }
-
-        $questions = Question::query()
-            ->whereIn('chapter_id', $chapters->pluck('id'))
-            ->where('status', 1)
-            ->whereRelation('questionType', 'is_objective', true)
-            ->with(['questionType:id,is_objective,schema_key', 'options:id,question_id,text_en,text_ur,is_correct'])
-            ->select(['id', 'chapter_id', 'question_type_id', 'source']);
-
-        if ($access !== null) {
-            AppUserAccess::restrictQuestions($questions, $access, $curriculum, $class, $subject);
-        }
-
-        return $questions->lazyById()->filter(OnlineTestQuestionMapper::supports(...));
     }
 }
