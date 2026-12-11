@@ -108,7 +108,7 @@ test('QAT total marks blocks match their targets alongside per-question blocks',
         $payload = [...$payload, 'mode' => 'auto', 'syllabus' => 'qat', 'months' => [4], 'chapter_ids' => [], 'manual_questions' => []];
     }
     $this->actingAs($this->school)->postJson(route('customer.qat.papers.store'), [
-        ...$payload, 'sections' => [[...$sections[0], 'marks' => 10], ...array_slice($sections, 1)],
+        ...$payload, 'sections' => [[...$sections[0], 'quantity' => 5], ...array_slice($sections, 1)],
     ])->assertUnprocessable()->assertJsonValidationErrors('sections');
     $preview = $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated()->json('preview_url');
     $this->get($preview)->assertOk()->assertInertia(fn ($page) => $page
@@ -122,6 +122,39 @@ test('QAT total marks blocks match their targets alongside per-question blocks',
         ->where('paper.paper_data.sections.3.questions.0.marks', 0.4)
         ->where('paper.paper_data.sections.3.questions.0.statement_en', 'Question 4')
         ->where('paper.paper_data.generation_settings.sections.0.marks_mode', 'total'));
+})->with(['manual', 'auto']);
+
+test('QAT total marks fall back to paper-only marks without changing the catalogue', function (string $mode) {
+    DB::table('qat_chapter_months')->insert(['qat_chapter_id' => $this->chapterId, 'month' => 4]);
+    [$first, $second] = $this->questions;
+    DB::table('qat_questions')->where('id', $first)->update([
+        'question_data' => json_encode(['statement_en' => 'Marked question', 'qat_marks' => 2]),
+    ]);
+    $payload = [
+        ...$this->payload,
+        'sections' => [['question_type_id' => $this->type->id, 'quantity' => 2, 'marks_mode' => 'total', 'marks' => 5.01]],
+        'manual_questions' => [],
+    ];
+    if ($mode === 'auto') {
+        $payload = [...$payload, 'mode' => 'auto', 'syllabus' => 'qat', 'months' => [4], 'chapter_ids' => []];
+    }
+    $generate = fn () => $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated()->json('preview_url');
+    $this->actingAs($this->school)->get($generate())->assertOk()->assertInertia(fn ($page) => $page
+        ->where('paper.total_marks', 5.01)
+        ->where('paper.paper_data.sections.0.questions.0.id', $first)
+        ->where('paper.paper_data.sections.0.questions.0.marks', 2)
+        ->where('paper.paper_data.sections.0.questions.1.id', $second)
+        ->where('paper.paper_data.sections.0.questions.1.marks', 3.01));
+
+    $marked = json_encode(['statement_en' => 'Second marked question', 'qat_marks' => 4]);
+    $secondQuestion = fn () => DB::table('qat_questions')->where('id', $second);
+    expect(json_decode($secondQuestion()->value('question_data'), true))->not->toHaveKey('qat_marks');
+    $secondQuestion()->update(['question_data' => $marked]);
+    $this->get($generate())->assertOk()->assertInertia(fn ($page) => $page
+        ->where('paper.total_marks', 5.01)
+        ->where('paper.paper_data.sections.0.questions.0.marks', 2.5)
+        ->where('paper.paper_data.sections.0.questions.1.marks', 2.51));
+    expect($secondQuestion()->value('question_data'))->toBe($marked);
 })->with(['manual', 'auto']);
 
 test('QAT total marks match the marks on both OR alternatives', function (string $mode) {
@@ -149,6 +182,17 @@ test('QAT total marks match the marks on both OR alternatives', function (string
         ->where('paper.total_marks', 4)
         ->where('paper.paper_data.sections.0.questions.0.marks', 1)
         ->where("paper.paper_data.sections.0.questions.0.$alternative.marks", 1)
+        ->where("paper.paper_data.sections.0.questions.1.$alternative.marks", 3));
+
+    DB::table('qat_questions')->where('id', $alternatives[0])->update([
+        'question_data' => json_encode(['statement_en' => 'Unmarked alternative']),
+    ]);
+    $preview = $this->postJson(route('customer.qat.papers.store'), $payload)->assertCreated()->json('preview_url');
+    $this->get($preview)->assertOk()->assertInertia(fn ($page) => $page
+        ->where('paper.total_marks', 4)
+        ->where('paper.paper_data.sections.0.questions.0.marks', 1)
+        ->where("paper.paper_data.sections.0.questions.0.$alternative.marks", 1)
+        ->where("paper.paper_data.sections.0.questions.1.$alternative.id", $alternatives[0])
         ->where("paper.paper_data.sections.0.questions.1.$alternative.marks", 3));
 })->with(['manual', 'auto']);
 

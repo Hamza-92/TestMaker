@@ -288,23 +288,26 @@ class QatPaperController extends Controller
                     }
                     $choices = [];
                     foreach ($selectedTypes as $member) {
-                        $picked = $planned !== null ? collect($planned[$member]) : $candidates->get($member)->shuffle()->take($quantity);
+                        $picked = $planned !== null
+                            ? collect($planned[$member])
+                            : $candidates->get($member)->shuffle()->take($quantity)
+                                ->map(fn ($row) => ['question' => $row, 'marks' => (float) $section['marks']]);
                         if ($picked->count() !== $quantity) {
                             throw ValidationException::withMessages(['sections' => 'There are not enough eligible questions for every requested paper.']);
                         }
-                        foreach ($picked as $row) {
+                        foreach ($picked as ['question' => $row]) {
                             $used[(int) $row->id] = true;
                             $usedInPaper[(int) $row->id] = true;
                         }
 
                         $choices[] = [
                             'question_type_id' => $member,
-                            'title' => $picked->first()->type_name ?: 'Question type '.$member,
+                            'title' => $picked->first()['question']->type_name ?: 'Question type '.$member,
                             ...($typeHeadings[$member] ?? []),
                             'required_questions' => $required,
-                            'questions' => $picked->map(fn ($row) => [
-                                ...$builder->presentQuestion($row, true),
-                                'marks' => $planned !== null ? QatTotalMarks::questionMarks($row) : (float) $section['marks'],
+                            'questions' => $picked->map(fn ($item) => [
+                                ...$builder->presentQuestion($item['question'], true),
+                                'marks' => $item['marks'],
                             ])->values()->all(),
                             ...($planned !== null ? ['marks_mode' => 'total'] : []),
                         ];
@@ -349,7 +352,7 @@ class QatPaperController extends Controller
                     $required = (int) ($section['required_questions'] ?? $section['quantity']);
                     if (QatTotalMarks::isTotal($section)) {
                         $items = collect($totalPicks[1][$section['primary_index'] ?? $block][$typeId])
-                            ->map(fn ($row) => ['id' => (int) $row->id, 'marks' => QatTotalMarks::questionMarks($row)]);
+                            ->map(fn ($item) => ['id' => (int) $item['question']->id, 'marks' => $item['marks']]);
                         $paperSections[] = [...$makeSection($items, $typeId), 'required_questions' => $required, 'marks_mode' => 'total'];
 
                         continue;
@@ -656,9 +659,9 @@ class QatPaperController extends Controller
         foreach ((new QatTotalMarks)->pick($blocks, $pool->groupBy('question_type_id')) as $index => $items) {
             $block = $blocks[$index];
             $picks[$block['variant']][$block['number'] - 1] = $items;
-            foreach ($items as $rows) {
-                foreach ($rows as $row) {
-                    $reserved[$block['pool']][(int) $row->id] = true;
+            foreach ($items as $choices) {
+                foreach ($choices as $choice) {
+                    $reserved[$block['pool']][(int) $choice['question']->id] = true;
                 }
             }
         }
