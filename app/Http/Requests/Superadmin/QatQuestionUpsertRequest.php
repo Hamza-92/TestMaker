@@ -49,6 +49,7 @@ class QatQuestionUpsertRequest extends QuestionUpsertRequest
             'source' => ['nullable', 'string', 'max:100', Rule::in(Question::sourceValues())],
             'status' => ['required', 'boolean'],
             'is_past_qat_paper' => ['sometimes', 'boolean'],
+            'marks' => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'between:0.01,9999.99'],
         ];
     }
 

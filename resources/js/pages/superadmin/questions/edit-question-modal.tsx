@@ -26,6 +26,7 @@ interface EditPayload {
         source: string | null;
         status: number;
         is_past_qat_paper?: boolean;
+        marks?: number | null;
         schema_key: string;
         schema: QuestionTypeOption['schema'];
         content: QuestionFormData['content'];
@@ -55,6 +56,9 @@ function initialValues({
               ),
         status: String(question.status),
         is_past_qat_paper: question.is_past_qat_paper ?? false,
+        ...(question.marks !== undefined
+            ? { marks: question.marks === null ? '' : String(question.marks) }
+            : {}),
         content: question.content,
     };
 }

@@ -220,6 +220,7 @@ export interface QuestionFormData {
     source: string;
     status: string;
     is_past_qat_paper?: boolean;
+    marks?: string;
     content: QuestionContentFormData;
     [key: string]: QuestionContentFormData | string | boolean | undefined;
 }
@@ -1974,6 +1975,24 @@ export function QuestionForm({
                                     Past QAT paper question
                                 </label>
                             </Field>
+                            {form.data.marks !== undefined && (
+                                <Field label="Marks" error={form.errors.marks}>
+                                    <Input
+                                        aria-label="Marks"
+                                        type="number"
+                                        min={0.01}
+                                        max={9999.99}
+                                        step={0.01}
+                                        value={form.data.marks}
+                                        onChange={(event) =>
+                                            form.setData(
+                                                'marks',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+                                </Field>
+                            )}
                             {selectedType && !selectedType.is_objective && (
                                 <Field label="Verse layout">
                                     {submissionMode ? (

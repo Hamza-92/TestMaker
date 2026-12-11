@@ -359,6 +359,7 @@ class QatDataController extends Controller
                 'source' => $data['source'] ?? null,
                 'status' => $question->status,
                 'is_past_qat_paper' => (bool) $question->is_past_qat_paper,
+                'marks' => $data['qat_marks'] ?? null,
                 'schema_key' => $schema['key'],
                 'schema' => $schema,
                 'content' => QuestionTypeSchemaRegistry::contentFromQuestion($sourceQuestion, $type),
@@ -422,6 +423,9 @@ class QatDataController extends Controller
             'status' => $input['status'],
             'question_type' => $type->toArray(),
         ]);
+        if (array_key_exists('marks', $input)) {
+            $data['qat_marks'] = $input['marks'] === null ? null : (float) $input['marks'];
+        }
         if (isset($data['options'])) {
             $data['options'] = array_map(fn (array $option, int $index) => [
                 ...$option, 'sort_order' => $index + 1,
