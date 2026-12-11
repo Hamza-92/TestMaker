@@ -94,6 +94,7 @@ type PaperSection = {
     or_heading_ur?: string | null;
     or_headings?: { heading_en?: string | null; heading_ur?: string | null }[];
     required_questions?: number;
+    marks_mode?: 'total';
     hide_heading?: boolean;
     questions: PaperQuestion[];
 };
@@ -741,9 +742,16 @@ function QatPaperType({
                             number={number}
                             typeNumber={startsType ? typeNumber : undefined}
                             marksLabel={
-                                startsType
-                                    ? typeMarksLabel(section, medium)
-                                    : undefined
+                                [
+                                    startsType
+                                        ? typeMarksLabel(section, medium)
+                                        : undefined,
+                                    section.marks_mode === 'total'
+                                        ? `[${question.marks}]`
+                                        : undefined,
+                                ]
+                                    .filter(Boolean)
+                                    .join(' ') || undefined
                             }
                             showAnswers={showAnswers}
                             objectiveSettings={objectiveSettings}

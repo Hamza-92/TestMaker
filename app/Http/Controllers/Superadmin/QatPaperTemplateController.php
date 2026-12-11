@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Superadmin;
 
 use App\Http\Controllers\Controller;
+use App\Support\Qat\QatTotalMarks;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -105,10 +106,11 @@ class QatPaperTemplateController extends Controller
             'sections.*.question_type_id' => ['required', 'integer'],
             'sections.*.quantity' => ['required', 'integer', 'between:1,100'],
             'sections.*.required_questions' => ['sometimes', 'required', 'integer', 'between:1,100'],
-            'sections.*.marks' => ['required', 'numeric', 'between:0.5,20'],
+            ...QatTotalMarks::SECTION_RULES,
         ]);
         foreach ($data['sections'] as $index => &$section) {
             $section['required_questions'] ??= $section['quantity'];
+            QatTotalMarks::validate($section, $index);
             if ($section['required_questions'] > $section['quantity']) {
                 throw ValidationException::withMessages([
                     "sections.$index.required_questions" => 'Required questions cannot exceed total questions.',

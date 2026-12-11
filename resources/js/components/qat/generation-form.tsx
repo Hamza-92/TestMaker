@@ -32,6 +32,8 @@ import { useCustomerSidebar } from '@/layouts/customer/customer-layout';
 import { QuestionContent } from '@/pages/customer/papers/paper-layouts/questions/question-content';
 import { QatQuestionStatement } from '@/pages/customer/qat/question';
 import type { QatQuestion } from '@/pages/customer/qat/question';
+import { blockMarks } from './marks';
+import type { QatMarksMode } from './marks';
 
 type QatClass = {
     id: number;
@@ -88,6 +90,7 @@ type QatTemplate = {
         quantity: number;
         required_questions?: number;
         marks: number;
+        marks_mode?: QatMarksMode;
     }[];
 };
 type ManualChoice = { question: QatQuestion; marks: number };
@@ -97,6 +100,7 @@ type AutoSection = {
     quantity: number;
     required_questions: number;
     marks: number;
+    marks_mode?: QatMarksMode;
     name?: string;
 };
 
@@ -128,6 +132,9 @@ function normalizedSections(sections: QatTemplate['sections']) {
             quantity: row.quantity,
             required_questions: row.required_questions ?? row.quantity,
             marks: row.marks,
+            ...(row.marks_mode === 'total'
+                ? { marks_mode: 'total' as const }
+                : {}),
         }));
 }
 
@@ -289,6 +296,7 @@ export type QatReviewSelection = {
         count: number;
         required: number;
         marks: number;
+        marksMode?: QatMarksMode;
         available: number;
         autoOr?: AutoOrOption;
     }[];
@@ -334,6 +342,7 @@ export type QatTemplateSelection = {
             total: number;
             required: number;
             marks: number;
+            marksMode?: QatMarksMode;
         }[];
     }[];
     onSelect: (id: number) => void;
@@ -800,6 +809,17 @@ export default function QatGenerationForm({
         ],
         [activeAutoRows, partnersByPrimary],
     );
+    const manualFlatRows = useMemo(() => {
+        const exactTypes = new Set(
+            expandedAutoRows
+                .filter((row) => row.marks_mode === 'total')
+                .map((row) => row.question_type_id),
+        );
+
+        return expandedAutoRows.filter(
+            (row) => !exactTypes.has(row.question_type_id),
+        );
+    }, [expandedAutoRows]);
     const isPefPattern =
         selectedTemplate !== null &&
         !selectedTemplate.has_hidden_types &&
@@ -815,6 +835,47 @@ export default function QatGenerationForm({
         const group = autoGroups.get(row.question_type_id);
 
         if (!group) {
+            continue;
+        }
+
+        if (row.marks_mode === 'total') {
+            const override = orOverrides[row.id];
+            const member =
+                override?.scope === questionScopeKey
+                    ? typesById.get(override.memberId ?? 0)
+                    : undefined;
+
+            if (member) {
+                selectedOrChoices.set(
+                    row.id,
+                    Array.from({ length: variants }, () => [member.id]),
+                );
+            }
+
+            autoOrOptions.set(row.id, {
+                typeId: row.id,
+                typeName: row.name,
+                value: member ? String(member.id) : 'default',
+                label: member
+                    ? `OR · ${member.name} only`
+                    : 'OR · Match saved marks',
+                defaultLabel: 'Match saved marks',
+                defaultAvailable: true,
+                singleChoices: group.type_ids.flatMap((id) => {
+                    const type = typesById.get(id);
+
+                    return type
+                        ? [
+                              {
+                                  id,
+                                  name: type.name,
+                                  available: type.total >= row.quantity,
+                              },
+                          ]
+                        : [];
+                }),
+            });
+
             continue;
         }
 
@@ -934,14 +995,24 @@ export default function QatGenerationForm({
                 Number.isInteger(row.required_questions) &&
                 row.required_questions >= 1 &&
                 row.required_questions <= row.quantity &&
-                row.marks >= 0.5 &&
-                row.marks <= 20,
+                row.marks >= 0.01 &&
+                (row.marks_mode === 'total'
+                    ? row.required_questions === row.quantity &&
+                      row.marks <= 999999
+                    : row.marks <= 20),
         ) &&
         activeAutoRows.reduce((sum, row) => sum + row.quantity, 0) <= 100;
     const demandByVariant = Array.from({ length: variants }, (_, variant) => {
         const demand = new Map<number, number>();
 
         for (const row of expandedAutoRows) {
+            if (
+                row.marks_mode === 'total' &&
+                autoGroups.has(row.question_type_id)
+            ) {
+                continue;
+            }
+
             const choices = selectedOrChoices.get(row.id);
             const types =
                 choices?.[variant] ?? (choices ? [] : [row.question_type_id]);
@@ -1014,19 +1085,23 @@ export default function QatGenerationForm({
                 marks: items.reduce((total, item) => total + item.marks, 0),
             };
         });
-    const reviewRows = usesDistribution
-        ? autoRows.map((type) => ({
-              id: type.id,
-              name: type.name,
-              count: type.quantity,
-              required: type.required_questions ?? type.quantity,
-              marks: Number(
-                  (
-                      (type.required_questions ?? type.quantity) * type.marks
-                  ).toFixed(2),
-              ),
-          }))
-        : manualRows.map((row) => ({ ...row, required: row.count }));
+    const reviewRows: Omit<QatReviewSelection['rows'][number], 'available'>[] =
+        usesDistribution
+            ? autoRows.map((type) => ({
+                  id: type.id,
+                  name: type.name,
+                  count: type.quantity,
+                  required: type.required_questions ?? type.quantity,
+                  marksMode: type.marks_mode,
+                  marks: Number(
+                      blockMarks(
+                          type.marks,
+                          type.required_questions ?? type.quantity,
+                          type.marks_mode,
+                      ).toFixed(2),
+                  ),
+              }))
+            : manualRows.map((row) => ({ ...row, required: row.count }));
     const totalQuestions = usesDistribution
         ? autoRows.reduce((total, type) => total + type.quantity, 0)
         : manualRows.reduce((total, row) => total + row.count, 0);
@@ -1035,7 +1110,11 @@ export default function QatGenerationForm({
             ? autoRows.reduce(
                   (total, type) =>
                       total +
-                      (type.required_questions ?? type.quantity) * type.marks,
+                      blockMarks(
+                          type.marks,
+                          type.required_questions ?? type.quantity,
+                          type.marks_mode,
+                      ),
                   0,
               )
             : manualRows.reduce((total, row) => total + row.marks, 0)
@@ -1079,7 +1158,7 @@ export default function QatGenerationForm({
         setTemplateChoices((current) => {
             const next: Record<number, ManualChoice> = {};
 
-            for (const row of expandedAutoRows) {
+            for (const row of manualFlatRows) {
                 const candidates = pool.questions.data.filter(
                     (question) =>
                         question.question_type_id === row.question_type_id &&
@@ -1127,7 +1206,7 @@ export default function QatGenerationForm({
         poolScopeKey,
         questionScopeKey,
         templateRevision,
-        expandedAutoRows,
+        manualFlatRows,
     ]);
 
     useEffect(() => {
@@ -1264,6 +1343,7 @@ export default function QatGenerationForm({
             quantity: row.quantity,
             required_questions: row.required_questions,
             marks: row.marks,
+            marks_mode: row.marks_mode,
             name: row.name,
         }));
         setAutoSections(
@@ -1277,7 +1357,7 @@ export default function QatGenerationForm({
                         ...row,
                         quantity: value,
                         required_questions:
-                            row.quantity === 0
+                            row.quantity === 0 || row.marks_mode === 'total'
                                 ? value
                                 : Math.min(row.required_questions, value),
                     };
@@ -1286,7 +1366,7 @@ export default function QatGenerationForm({
                 return {
                     ...row,
                     [field]:
-                        field === 'marks'
+                        field === 'marks' && row.marks_mode !== 'total'
                             ? value / Math.max(row.required_questions, 1)
                             : value,
                 };
@@ -1380,7 +1460,7 @@ export default function QatGenerationForm({
     const remainingManual = [...selectedManual];
     const matchesManualDistribution =
         !manualTemplate ||
-        expandedAutoRows.every((row) => {
+        manualFlatRows.every((row) => {
             let count = 0;
 
             for (
@@ -1414,7 +1494,7 @@ export default function QatGenerationForm({
                 selectedManual.every(
                     (item) =>
                         Number.isFinite(item.marks) &&
-                        item.marks >= 0.5 &&
+                        item.marks >= 0.01 &&
                         item.marks <= 20,
                 ))) &&
         !poolBusy &&
@@ -1725,6 +1805,7 @@ export default function QatGenerationForm({
                         required:
                             section.required_questions ?? section.quantity,
                         marks: section.marks,
+                        marksMode: section.marks_mode,
                     })),
                 })),
                 onSelect: (id) => {
@@ -2157,15 +2238,18 @@ export default function QatGenerationForm({
                                                                                 {row.required_questions ??
                                                                                     row.quantity}{' '}
                                                                                 required
-                                                                                ×{' '}
-                                                                                {
-                                                                                    row.marks
-                                                                                }
+                                                                                {row.marks_mode ===
+                                                                                'total'
+                                                                                    ? ''
+                                                                                    : ` × ${row.marks}`}
                                                                             </span>
                                                                             <strong>
-                                                                                {(row.required_questions ??
-                                                                                    row.quantity) *
-                                                                                    row.marks}
+                                                                                {blockMarks(
+                                                                                    row.marks,
+                                                                                    row.required_questions ??
+                                                                                        row.quantity,
+                                                                                    row.marks_mode,
+                                                                                )}
                                                                             </strong>
                                                                         </div>
                                                                     ),
@@ -2182,9 +2266,12 @@ export default function QatGenerationForm({
                                                                             row,
                                                                         ) =>
                                                                             sum +
-                                                                            (row.required_questions ??
-                                                                                row.quantity) *
+                                                                            blockMarks(
                                                                                 row.marks,
+                                                                                row.required_questions ??
+                                                                                    row.quantity,
+                                                                                row.marks_mode,
+                                                                            ),
                                                                         0,
                                                                     )}
                                                                 </span>
@@ -2409,7 +2496,9 @@ export default function QatGenerationForm({
                                                                     step="1"
                                                                     disabled={
                                                                         row.count ===
-                                                                        0
+                                                                            0 ||
+                                                                        row.marksMode ===
+                                                                            'total'
                                                                     }
                                                                     className={`${inputClass} px-2 text-right disabled:opacity-50`}
                                                                     value={
@@ -2435,14 +2524,20 @@ export default function QatGenerationForm({
                                                                     aria-label={`${row.name} marks`}
                                                                     type="number"
                                                                     min={
-                                                                        row.required *
-                                                                        0.5
+                                                                        row.marksMode ===
+                                                                        'total'
+                                                                            ? 0.01
+                                                                            : row.required *
+                                                                              0.01
                                                                     }
                                                                     max={
-                                                                        row.required *
-                                                                        20
+                                                                        row.marksMode ===
+                                                                        'total'
+                                                                            ? 999999
+                                                                            : row.required *
+                                                                              20
                                                                     }
-                                                                    step="0.5"
+                                                                    step="0.01"
                                                                     disabled={
                                                                         row.count ===
                                                                         0
@@ -2697,9 +2792,9 @@ export default function QatGenerationForm({
                                                             <input
                                                                 id={`qat-marks-${question.id}`}
                                                                 type="number"
-                                                                min="0.5"
+                                                                min="0.01"
                                                                 max="20"
-                                                                step="0.5"
+                                                                step="0.01"
                                                                 className="h-8 w-20 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                                                                 value={
                                                                     manual[

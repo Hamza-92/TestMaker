@@ -8,6 +8,7 @@ import {
     SparklesIcon,
 } from 'lucide-react';
 import type { QatTemplateSelection } from '@/components/qat/generation-form';
+import { blockMarks } from '@/components/qat/marks';
 import { QatStepHeader } from '@/components/qat/step-header';
 
 export function QatTemplateCard({
@@ -87,7 +88,12 @@ export function QatTemplateCard({
                                 template.rows
                                     .reduce(
                                         (sum, row) =>
-                                            sum + row.required * row.marks,
+                                            sum +
+                                            blockMarks(
+                                                row.marks,
+                                                row.required,
+                                                row.marksMode,
+                                            ),
                                         0,
                                     )
                                     .toFixed(2),
@@ -160,14 +166,18 @@ export function QatTemplateCard({
                                                     <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                                                         {row.total} total ·{' '}
                                                         {row.required} required
-                                                        × {row.marks}
+                                                        {row.marksMode ===
+                                                        'total'
+                                                            ? ''
+                                                            : ` × ${row.marks}`}
                                                     </span>
                                                 </div>
                                                 <strong className="shrink-0 tabular-nums text-violet-800 dark:text-violet-300">
                                                     {Number(
-                                                        (
-                                                            row.required *
-                                                            row.marks
+                                                        blockMarks(
+                                                            row.marks,
+                                                            row.required,
+                                                            row.marksMode,
                                                         ).toFixed(2),
                                                     )}
                                                 </strong>

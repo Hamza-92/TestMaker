@@ -10,6 +10,7 @@ use App\Support\Qat\QatAccess;
 use App\Support\Qat\QatMonthlySyllabus;
 use App\Support\Qat\QatPaperBuilder;
 use App\Support\Qat\QatQuestionTypeRules;
+use App\Support\Qat\QatTotalMarks;
 use App\Support\Qat\QatTrial;
 use App\Support\SubscriptionQuestionQuota;
 use Illuminate\Http\JsonResponse;
@@ -138,12 +139,12 @@ class QatPaperController extends Controller
             'sections.*.question_type_id' => ['required', 'integer'],
             'sections.*.quantity' => ['required', 'integer', 'between:1,100'],
             'sections.*.required_questions' => ['sometimes', 'required', 'integer', 'between:1,100'],
-            'sections.*.marks' => ['required', 'numeric', 'between:0.5,20'],
+            ...QatTotalMarks::SECTION_RULES,
             ...QatQuestionTypeRules::PAIR_RULES,
             ...QatQuestionTypeRules::AUTO_CHOICE_RULES,
             'manual_questions' => ['array', 'max:200'],
             'manual_questions.*.id' => ['required', 'integer', 'distinct'],
-            'manual_questions.*.marks' => ['required', 'numeric', 'between:0.5,20'],
+            'manual_questions.*.marks' => ['required', 'numeric', 'between:0.01,20'],
         ]);
         $this->validateSyllabus($data);
         $user = $request->user();
@@ -208,6 +209,9 @@ class QatPaperController extends Controller
         $headingOverrides = json_decode($layout?->heading_text_overrides ?? '[]', true) ?: [];
         $typeHeadings = $builder->typeHeadings($subject, $typeIds, $headingOverrides);
         $distribution = collect($data['sections'] ?? []);
+        foreach ($distribution as $index => $section) {
+            QatTotalMarks::validate($section, $index);
+        }
         $autoGroups = collect();
         if ($data['mode'] === 'auto') {
             $paired = [...array_column($pairs, 'type_id'), ...array_column($pairs, 'partner_id')];
@@ -225,6 +229,7 @@ class QatPaperController extends Controller
         $variants = $data['mode'] === 'auto' ? (int) ($data['variants'] ?? 1) : 1;
         $selectedOrChoices = $rules->validateAutoChoices($data['auto_or_choices'] ?? [], $autoGroups, $distribution, $variants);
         $expandedDistribution = $distribution;
+        $partners = [];
         if ($usesTemplate) {
             $typesInDistribution = $distribution->pluck('question_type_id')->map(fn ($id) => (int) $id);
             foreach ($pairs as ['type_id' => $type, 'partner_id' => $partner]) {
@@ -235,8 +240,17 @@ class QatPaperController extends Controller
             $partners = array_column($pairs, 'partner_id', 'type_id');
             $expandedDistribution = $distribution->concat($distribution
                 ->filter(fn ($row) => isset($partners[$row['question_type_id']]))
-                ->map(fn ($row) => [...$row, 'question_type_id' => $partners[$row['question_type_id']]]));
+                ->map(fn ($row, $index) => [
+                    ...$row, 'question_type_id' => $partners[$row['question_type_id']], 'primary_index' => $index,
+                ]));
         }
+        $allowRepeat = $data['allow_repeat'] ?? false;
+        [$totalPicks, $reserved] = $usesTemplate
+            ? $this->planTotalMarks(
+                $distribution, $autoGroups, $partners, $selectedOrChoices, $variants, $allowRepeat,
+                $pool->except(array_column($data['mode'] === 'manual' ? ($data['manual_questions'] ?? []) : [], 'id')),
+            )
+            : [[], []];
         $prepared = [];
         $usedOrChoices = [];
         if ($data['mode'] === 'auto') {
@@ -245,7 +259,6 @@ class QatPaperController extends Controller
             }
             $used = [];
             $poolByType = $pool->groupBy('question_type_id');
-            $allowRepeat = $data['allow_repeat'] ?? false;
             foreach (range(1, $variants) as $variant) {
                 $paperSections = [];
                 $usedInPaper = [];
@@ -258,20 +271,24 @@ class QatPaperController extends Controller
                     }
                     $group = $autoGroups->get($typeId);
                     $members = $group['type_ids'] ?? null;
+                    $planned = $totalPicks[$variant][$section['primary_index'] ?? $block] ?? null;
                     $candidates = collect($members ?? [$typeId])->mapWithKeys(fn (int $member) => [
                         $member => $poolByType->get($member, collect())
                             ->reject(fn ($row) => isset($usedInPaper[(int) $row->id])
+                                || isset($reserved[$allowRepeat ? $variant : 0][(int) $row->id])
                                 || (! $allowRepeat && isset($used[(int) $row->id]))),
                     ]);
-                    $selectedTypes = $selectedOrChoices[$block][$variant - 1] ?? (($group['random_pick'] ?? false)
-                        ? $this->pickRandomOrTypes($candidates, $quantity, $allowRepeat ? 0 : $variants - $variant)
-                        : ($members ?? [$typeId]));
+                    $selectedTypes = $planned !== null
+                        ? ($members ? array_keys($planned) : [$typeId])
+                        : ($selectedOrChoices[$block][$variant - 1] ?? (($group['random_pick'] ?? false)
+                            ? $this->pickRandomOrTypes($candidates, $quantity, $allowRepeat ? 0 : $variants - $variant)
+                            : ($members ?? [$typeId])));
                     if ($members) {
                         $usedOrChoices[$block][] = $selectedTypes;
                     }
                     $choices = [];
                     foreach ($selectedTypes as $member) {
-                        $picked = $candidates->get($member)->shuffle()->take($quantity);
+                        $picked = $planned !== null ? collect($planned[$member]) : $candidates->get($member)->shuffle()->take($quantity);
                         if ($picked->count() !== $quantity) {
                             throw ValidationException::withMessages(['sections' => 'There are not enough eligible questions for every requested paper.']);
                         }
@@ -286,8 +303,10 @@ class QatPaperController extends Controller
                             ...($typeHeadings[$member] ?? []),
                             'required_questions' => $required,
                             'questions' => $picked->map(fn ($row) => [
-                                ...$builder->presentQuestion($row, true), 'marks' => (float) $section['marks'],
+                                ...$builder->presentQuestion($row, true),
+                                'marks' => $planned !== null ? QatTotalMarks::questionMarks($row) : (float) $section['marks'],
                             ])->values()->all(),
+                            ...($planned !== null ? ['marks_mode' => 'total'] : []),
                         ];
                     }
                     $paperSections[] = $members ? $builder->orGroupSection($typeId, $choices, $customTypeRanks) : $choices[0];
@@ -296,7 +315,7 @@ class QatPaperController extends Controller
             }
         } else {
             $manual = $data['manual_questions'] ?? [];
-            if ($manual === []) {
+            if ($manual === [] && $totalPicks === []) {
                 throw ValidationException::withMessages(['manual_questions' => 'Choose at least one question.']);
             }
             $ids = array_map(fn ($item) => (int) $item['id'], $manual);
@@ -314,15 +333,38 @@ class QatPaperController extends Controller
                 ])->values()->all(),
             ];
             if ($usesTemplate) {
-                if ($expandedDistribution->isEmpty() || (int) $expandedDistribution->sum('quantity') !== count($manual)) {
+                $autoFlatTypes = $expandedDistribution->filter(QatTotalMarks::isTotal(...))->pluck('question_type_id')
+                    ->map(fn ($id) => (int) $id)->unique()->reject(fn ($id) => $groups->has($id));
+                $submittedSections = $expandedDistribution->reject(fn ($section) => QatTotalMarks::isTotal($section)
+                    || $autoFlatTypes->containsStrict((int) $section['question_type_id']));
+                if ($expandedDistribution->isEmpty()
+                    || (int) $submittedSections->sum('quantity') !== count($manual)) {
                     throw ValidationException::withMessages(['sections' => 'The selected questions must match the question distribution.']);
                 }
                 $paperSections = [];
-                foreach ($expandedDistribution as $section) {
+                $taken = $reserved[$allowRepeat ? 1 : 0] ?? [];
+                foreach ($expandedDistribution as $block => $section) {
                     $typeId = (int) $section['question_type_id'];
                     $quantity = (int) $section['quantity'];
                     $required = (int) ($section['required_questions'] ?? $section['quantity']);
-                    $available = $groups->get($typeId, collect());
+                    if (QatTotalMarks::isTotal($section)) {
+                        $items = collect($totalPicks[1][$section['primary_index'] ?? $block][$typeId])
+                            ->map(fn ($row) => ['id' => (int) $row->id, 'marks' => QatTotalMarks::questionMarks($row)]);
+                        $paperSections[] = [...$makeSection($items, $typeId), 'required_questions' => $required, 'marks_mode' => 'total'];
+
+                        continue;
+                    }
+                    if ($autoFlatTypes->containsStrict($typeId)) {
+                        $available = $pool->where('question_type_id', $typeId)
+                            ->reject(fn ($row) => isset($taken[$row->id]))
+                            ->shuffle()->take($quantity)
+                            ->map(fn ($row) => ['id' => (int) $row->id, 'marks' => (float) $section['marks']]);
+                        foreach ($available as $item) {
+                            $taken[$item['id']] = true;
+                        }
+                    } else {
+                        $available = $groups->get($typeId, collect());
+                    }
                     $items = $available->filter(fn ($item) => abs((float) $item['marks'] - (float) $section['marks']) <= 0.00001)
                         ->take($quantity);
                     if ($required < 1 || $required > $quantity || $items->count() !== $quantity) {
@@ -373,6 +415,7 @@ class QatPaperController extends Controller
                 'quantity' => (int) $section['quantity'],
                 'required_questions' => (int) ($section['required_questions'] ?? $section['quantity']),
                 'marks' => (float) $section['marks'],
+                ...(QatTotalMarks::isTotal($section) ? ['marks_mode' => 'total'] : []),
             ])->all(),
             'variants' => $variants,
             'allow_repeat' => (bool) ($data['allow_repeat'] ?? false),
@@ -402,7 +445,9 @@ class QatPaperController extends Controller
                 'class_name' => $subject->class_name,
                 'subject_name' => $subject->subject_name,
                 'total_marks' => round($usesTemplate
-                    ? collect($sections)->sum(fn ($section) => (int) $section['required_questions'] * (float) ($section['questions'][0]['marks'] ?? 0))
+                    ? collect($sections)->sum(fn ($section) => QatTotalMarks::isTotal($section)
+                        ? array_sum(array_column($section['questions'], 'marks'))
+                        : (int) $section['required_questions'] * (float) ($section['questions'][0]['marks'] ?? 0))
                     : $questions->sum('marks'), 2),
                 'question_count' => $questions->count(),
                 'paper_data' => [
@@ -574,7 +619,51 @@ class QatPaperController extends Controller
             'quantity' => (int) $section['quantity'],
             'required_questions' => (int) ($section['required_questions'] ?? $section['quantity']),
             'marks' => (float) $section['marks'],
+            'marks_mode' => QatTotalMarks::isTotal($section) ? 'total' : 'per_question',
         ])->values()->all();
+    }
+
+    private function planTotalMarks(
+        Collection $distribution, Collection $groups, array $partners, array $selectedChoices,
+        int $variants, bool $allowRepeat, Collection $pool,
+    ): array {
+        $blocks = [];
+        foreach (range(1, $variants) as $variant) {
+            foreach ($distribution as $index => $section) {
+                if (! QatTotalMarks::isTotal($section)) {
+                    continue;
+                }
+                $typeId = (int) $section['question_type_id'];
+                $group = $groups->get($typeId);
+                $types = $group['type_ids'] ?? (isset($partners[$typeId]) ? [$typeId, $partners[$typeId]] : [$typeId]);
+                $explicit = $selectedChoices[$index][$variant - 1] ?? null;
+                $choices = $explicit !== null ? [$explicit] : [$types];
+                if ($explicit === null && ($group['random_pick'] ?? false)) {
+                    $choices = [...$choices, ...collect($types)->shuffle()->map(fn ($id) => [$id])->all()];
+                }
+                $blocks[] = [
+                    'section' => $section, 'number' => $index + 1, 'variant' => $variant,
+                    'pool' => $allowRepeat ? $variant : 0, 'choices' => $choices,
+                ];
+            }
+        }
+        if ($blocks === []) {
+            return [[], []];
+        }
+
+        $picks = [];
+        $reserved = [];
+        foreach ((new QatTotalMarks)->pick($blocks, $pool->groupBy('question_type_id')) as $index => $items) {
+            $block = $blocks[$index];
+            $picks[$block['variant']][$block['number'] - 1] = $items;
+            foreach ($items as $rows) {
+                foreach ($rows as $row) {
+                    $reserved[$block['pool']][(int) $row->id] = true;
+                }
+            }
+        }
+
+        return [$picks, $reserved];
     }
 
     private function pickRandomOrTypes(Collection $candidates, int $quantity, int $remainingVariants): array

@@ -402,7 +402,10 @@ export function QatReviewCard({
                                                             max={row.count}
                                                             step={1}
                                                             disabled={
-                                                                row.count === 0
+                                                                row.count ===
+                                                                    0 ||
+                                                                row.marksMode ===
+                                                                    'total'
                                                             }
                                                             value={
                                                                 row.required ||
@@ -425,17 +428,23 @@ export function QatReviewCard({
                                                     </td>
                                                     <td className="px-2 py-2.5">
                                                         <input
-                                                            aria-label={`${row.name} marks`}
+                                                            aria-label={`${row.name} total marks`}
                                                             type="number"
                                                             min={
-                                                                row.required *
-                                                                0.5
+                                                                row.marksMode ===
+                                                                'total'
+                                                                    ? 0.01
+                                                                    : row.required *
+                                                                      0.01
                                                             }
                                                             max={
-                                                                row.required *
-                                                                20
+                                                                row.marksMode ===
+                                                                'total'
+                                                                    ? 999999
+                                                                    : row.required *
+                                                                      20
                                                             }
-                                                            step={0.5}
+                                                            step={0.01}
                                                             disabled={
                                                                 row.count === 0
                                                             }

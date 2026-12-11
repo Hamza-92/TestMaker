@@ -223,9 +223,9 @@ export function QatManualQuestionsCard({
                                                 id={`qat-manual-marks-${question.id}`}
                                                 aria-label={`Question ${question.id} marks`}
                                                 type="number"
-                                                min={0.5}
+                                                min={0.01}
                                                 max={20}
-                                                step={0.5}
+                                                step={0.01}
                                                 value={selected[question.id]}
                                                 onChange={(event) =>
                                                     onMarksChange(
