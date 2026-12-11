@@ -25,17 +25,33 @@ class EnsureSchoolSubscriptionFeature
                 return $next($request);
             }
 
+            if ($feature === 'allow_mock_tests') {
+                if ($user->schoolAllowsMockTests()) {
+                    return $next($request);
+                }
+
+                continue;
+            }
+
             if ($subscription && (bool) data_get($subscription, $feature)) {
                 return $next($request);
             }
         }
 
+        $message = match (true) {
+            in_array('allow_mock_tests', $features, true) => 'Your school needs an active subscription with Mock Tests. Contact TestMaker to ask about access.',
+            in_array('allow_qat_tests', $features, true) => 'Your current school subscription does not include QAT tests. Contact TestMaker to ask about access.',
+            default => 'Your current school subscription does not include online MCQ tests. Contact TestMaker to ask about access.',
+        };
+
+        if ($request->expectsJson() && in_array('allow_mock_tests', $features, true)) {
+            return response()->json(['message' => $message], 403);
+        }
+
         return Inertia::render('customer/blocked', [
             'title' => 'Feature unavailable',
             'heading' => 'This feature is not in your plan',
-            'message' => in_array('allow_qat_tests', $features, true)
-                ? 'Your current school subscription does not include QAT tests. Contact TestMaker to ask about access.'
-                : 'Your current school subscription does not include online MCQ tests. Contact TestMaker to ask about access.',
+            'message' => $message,
             'contactSupport' => true,
             'primary' => [
                 'href' => '/dashboard',

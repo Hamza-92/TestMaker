@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\AccountType;
+use App\Enums\TeacherPermission;
 use App\Enums\UserType;
 use App\Models\Chapter;
 use App\Models\MockTestAttempt;
@@ -24,6 +25,7 @@ beforeEach(function () {
         'user_type' => UserType::Customer,
         'account_type' => AccountType::Paid,
     ]);
+    $this->subscription = mockTestSubscription($this->customer);
     $this->curriculum = Pattern::create(['name' => 'Federal', 'short_name' => 'Federal', 'status' => 1]);
     $this->grade = SchoolClass::create(['name' => 'Class 9', 'status' => 1]);
     $this->subject = Subject::create([
@@ -42,7 +44,42 @@ beforeEach(function () {
     $this->path = "/mock-tests?curriculum={$this->curriculum->id}&class={$this->grade->id}&subject={$this->subject->id}";
 });
 
-it('walks through the active catalogue without an online tests add-on and selects a chapter with eligible questions', function () {
+function mockTestSubscription(User $customer): Subscription
+{
+    return Subscription::create([
+        'user_id' => $customer->id,
+        'name' => 'School plan',
+        'allow_mock_tests' => true,
+        'amount' => '1000.00',
+        'started_at' => now()->subDay(),
+        'duration' => 365,
+        'expired_at' => now()->addYear(),
+        'status' => 'active',
+        'created_by' => $customer->id,
+    ]);
+}
+
+it('requires a current mock tests add-on for the picker and direct attempt creation', function () {
+    $start = "/mock-tests/chapters/{$this->chapter->id}/attempts";
+    $this->actingAs($this->customer);
+
+    $this->subscription->update(['allow_mock_tests' => false, 'allow_online_mcq_tests' => true]);
+    $this->get('/mock-tests')->assertForbidden()->assertInertia(fn (Assert $page) => $page
+        ->component('customer/blocked')
+        ->where('auth.school_context.allow_mock_tests', false));
+    $this->postJson($start)->assertForbidden();
+
+    $this->subscription->update(['allow_mock_tests' => true, 'started_at' => now()->addDay()]);
+    $this->get('/mock-tests')->assertForbidden();
+    $this->postJson($start)->assertForbidden();
+
+    $this->subscription->delete();
+    $this->get('/mock-tests')->assertForbidden();
+    $this->postJson($start)->assertForbidden();
+    expect(MockTestAttempt::query()->count())->toBe(0);
+});
+
+it('walks through the active catalogue with Mock Tests alone and selects a chapter with eligible questions', function () {
     $inactive = Pattern::create(['name' => 'Archived', 'short_name' => 'Archived', 'status' => 0]);
     Chapter::create([
         ...$this->chapter->only(['class_id', 'subject_id']),
@@ -79,6 +116,7 @@ it('walks through the active catalogue without an online tests add-on and select
     $this->get('/mock-tests')->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('customer/mock-tests/picker')
             ->where('stage', 'curriculum')->has('options', 1)
+            ->where('auth.school_context.allow_mock_tests', true)
             ->where('options.0.name', 'Federal'));
     $this->get("/mock-tests?curriculum={$this->curriculum->id}")->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('stage', 'class')->where('options.0.name', 'Class 9'));
@@ -106,18 +144,9 @@ it('walks through the active catalogue without an online tests add-on and select
 });
 
 it('applies teacher permissions and rejects direct links outside their curriculum scope', function () {
-    Subscription::create([
-        'user_id' => $this->customer->id,
-        'name' => 'School plan',
+    $this->subscription->update([
         'allow_teachers' => true,
-        'allow_online_mcq_tests' => false,
         'max_teachers' => 10,
-        'amount' => '1000.00',
-        'started_at' => now()->subDay(),
-        'duration' => 365,
-        'expired_at' => now()->addYear(),
-        'status' => 'active',
-        'created_by' => $this->customer->id,
     ]);
     $teacher = User::factory()->create([
         'user_type' => UserType::Teacher,
@@ -128,7 +157,19 @@ it('applies teacher permissions and rejects direct links outside their curriculu
 
     $this->actingAs($teacher)->get('/mock-tests')->assertForbidden();
 
-    $teacher->update(['teacher_permissions' => ['manage_online_tests']]);
+    $teacher->update(['teacher_permissions' => [TeacherPermission::ManageOnlineTests->value]]);
+    $this->get('/mock-tests')->assertForbidden();
+
+    $permissionUrl = route('customer.teachers.permissions.update', $teacher);
+    $permissions = ['permissions' => [TeacherPermission::UseMockTests->value], 'access_scope' => []];
+    $this->subscription->update(['allow_mock_tests' => false]);
+    $this->actingAs($this->customer)->put($permissionUrl, $permissions)->assertSessionHasErrors('permissions.0');
+    $this->subscription->update(['allow_mock_tests' => true]);
+    $this->get(route('customer.teachers.permissions', $teacher))->assertInertia(fn (Assert $page) => $page
+        ->where('permissionCatalog.3.name', TeacherPermission::UseMockTests->value));
+    $this->put($permissionUrl, $permissions)->assertRedirect(route('customer.teachers.index'));
+
+    $teacher->refresh();
     $this->actingAs($teacher)->get('/mock-tests')->assertOk()
         ->assertInertia(fn (Assert $page) => $page->has('options', 0));
     $this->get($this->path)->assertNotFound();
@@ -137,6 +178,9 @@ it('applies teacher permissions and rejects direct links outside their curriculu
     $teacher->update(['access_scope' => null]);
     $this->actingAs($teacher)->get($this->path)->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('stage', 'chapter')->has('options', 2));
+
+    $this->subscription->update(['allow_mock_tests' => false]);
+    $this->get('/mock-tests')->assertForbidden();
 });
 
 function mockAttemptQuestion(Chapter $chapter, string $source = Question::SOURCE_EXERCISE): Question
@@ -210,6 +254,7 @@ it('starts a source-filtered practice attempt, saves answers across reloads and 
     $this->get($path)->assertInertia(fn (Assert $page) => $page->where('attempt.answers.1', '2'));
 
     $other = User::factory()->create(['user_type' => UserType::Customer, 'account_type' => AccountType::Paid]);
+    mockTestSubscription($other);
     $this->actingAs($other)->get($path)->assertNotFound();
     $this->putJson("$path/answers/1", ['option_key' => '1'])->assertNotFound();
     $this->postJson("$path/submit")->assertNotFound();
@@ -229,6 +274,43 @@ it('starts a source-filtered practice attempt, saves answers across reloads and 
         ->where('review.0.correct.label', 'B')
         ->where('review.0.selected.text_en', '4')
         ->where('attempt.timed_out', false)->missing('questions'));
+});
+
+it('preserves completed results after plan expiry while blocking new and unfinished attempts', function () {
+    mockAttemptQuestion($this->chapter);
+    $this->subscription->update(['allow_teachers' => true]);
+    $teacher = User::factory()->create([
+        'user_type' => UserType::Teacher,
+        'school_id' => $this->customer->id,
+        'teacher_permissions' => [TeacherPermission::UseMockTests->value],
+        'access_scope' => null,
+    ]);
+    $start = "/mock-tests/chapters/{$this->chapter->id}/attempts";
+    $configuration = ['student_name' => 'Test Student', 'mode' => 'practice', 'question_count' => 1];
+
+    $this->actingAs($teacher);
+    $completed = $this->post($start, $configuration + ['start_token' => (string) Str::uuid()])->assertRedirect()->headers->get('Location');
+    $this->postJson("$completed/submit")->assertOk();
+    $unfinished = $this->post($start, $configuration + ['start_token' => (string) Str::uuid()])->assertRedirect()->headers->get('Location');
+
+    $this->subscription->update(['expired_at' => now()->subMinute()]);
+    $this->get('/mock-tests')->assertForbidden();
+    $this->postJson($start, $configuration)->assertForbidden();
+    $this->get($unfinished)->assertForbidden();
+    $this->putJson("$unfinished/answers/1", ['option_key' => '2'])->assertForbidden();
+    $this->postJson("$unfinished/submit")->assertForbidden();
+
+    $this->subscription->update(['status' => 'expired']);
+    $this->get($completed)->assertInertia(fn (Assert $page) => $page
+        ->component('customer/mock-tests/complete')
+        ->where('can_start_mock_tests', false)
+        ->has('review', 1));
+    $this->actingAs($this->customer)->get($completed)->assertNotFound();
+
+    $teacher->update(['access_scope' => []]);
+    $this->actingAs($teacher)->get($completed)->assertNotFound();
+    $teacher->update(['teacher_permissions' => []]);
+    $this->get($completed)->assertForbidden();
 });
 
 it('submits saved answers at the deadline and rejects late changes', function () {

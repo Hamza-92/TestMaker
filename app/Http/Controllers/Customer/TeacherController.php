@@ -362,6 +362,10 @@ class TeacherController extends Controller
             $permissions[] = TeacherPermission::ManageOnlineTests->value;
         }
 
+        if ($subscription->allowsMockTests()) {
+            $permissions[] = TeacherPermission::UseMockTests->value;
+        }
+
         return $permissions;
     }
 

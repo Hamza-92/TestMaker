@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Customer;
 use App\Http\Controllers\Controller;
 use App\Models\MockTestAttempt;
 use App\Models\Question;
+use App\Models\User;
 use App\Support\AppUserAccess;
 use App\Support\MockTests\MockTestCatalog;
 use App\Support\OnlineTests\OnlineTestQuestionMapper;
 use App\Support\Questions\QuestionSubmissionCatalog;
+use App\Support\SubscriptionAccess;
+use App\Support\TeacherAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,7 +28,7 @@ class MockTestAttemptController extends Controller
     public function store(Request $request, int $chapter, QuestionSubmissionCatalog $catalog): RedirectResponse
     {
         $user = $request->user();
-        $access = $this->mockTests->access($user);
+        $access = AppUserAccess::resolve($user);
         $chapter = $catalog->activeChapters()
             ->with(['pattern:id,name', 'schoolClass:id,name', 'subject:id,name_eng'])
             ->findOrFail($chapter);
@@ -33,10 +36,11 @@ class MockTestAttemptController extends Controller
         $class = (int) $chapter->class_id;
         $subject = (int) $chapter->subject_id;
 
-        abort_unless($access === null || (
+        abort_unless(
             AppUserAccess::allowsSubject($access, $curriculum, $class, $subject)
-            && AppUserAccess::allowsChapter($access, $curriculum, $class, $subject, $chapter->id)
-        ), 404);
+            && AppUserAccess::allowsChapter($access, $curriculum, $class, $subject, $chapter->id),
+            404,
+        );
 
         $data = $request->validate([
             'start_token' => ['required', 'uuid'],
@@ -118,8 +122,11 @@ class MockTestAttemptController extends Controller
 
     public function show(Request $request, string $attempt): Response
     {
-        $attempt = DB::transaction(function () use ($request, $attempt) {
+        $canStartMockTests = $request->user()->schoolAllowsMockTests();
+        $attempt = DB::transaction(function () use ($request, $attempt, $canStartMockTests) {
             $record = $this->lockedAttempt($request, $attempt);
+            abort_unless($canStartMockTests || $record->submitted_at !== null, 403, 'Your school needs an active subscription with Mock Tests.');
+
             if ($record->expires_at?->lte(now())) {
                 $this->finish($record);
             }
@@ -147,6 +154,7 @@ class MockTestAttemptController extends Controller
                     'timed_out' => $attempt->timed_out,
                 ],
                 'review' => $this->answerReview($attempt),
+                'can_start_mock_tests' => $canStartMockTests,
             ]);
         }
 
@@ -228,7 +236,7 @@ class MockTestAttemptController extends Controller
         $user = $request->user();
         $record = MockTestAttempt::query()->where('user_id', $user->id)->whereKey($attempt)->lockForUpdate()->firstOrFail();
         if ($user->isTeacher()) {
-            $access = $this->mockTests->access($user);
+            $access = $this->teacherAttemptAccess($user, $record);
             $scope = $record->context;
             abort_unless(
                 AppUserAccess::allowsSubject($access, $scope['curriculum_id'], $scope['class_id'], $scope['subject_id'])
@@ -238,6 +246,22 @@ class MockTestAttemptController extends Controller
         }
 
         return $record;
+    }
+
+    private function teacherAttemptAccess(User $teacher, MockTestAttempt $attempt): array
+    {
+        if ($attempt->submitted_at === null || $teacher->activeSchoolSubscription() !== null) {
+            return AppUserAccess::resolve($teacher);
+        }
+
+        // Preserve the school ceiling for completed results after a plan is marked expired.
+        $subscription = $teacher->schoolOwner()?->subscriptions()
+            ->where('started_at', '<=', now())
+            ->latest('started_at')->orderByDesc('id')->first();
+        $maps = SubscriptionAccess::buildMaps();
+        $scope = TeacherAccess::effectiveScope($teacher, $subscription, $maps);
+
+        return ['scope' => $scope, 'ids' => SubscriptionAccess::summaryIds($scope, $maps)];
     }
 
     private function finish(MockTestAttempt $attempt): void

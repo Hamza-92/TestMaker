@@ -2,23 +2,14 @@
 
 namespace App\Support\MockTests;
 
-use App\Enums\AccountType;
 use App\Models\Question;
-use App\Models\User;
 use App\Support\AppUserAccess;
 use App\Support\OnlineTests\OnlineTestQuestionMapper;
 use Illuminate\Support\LazyCollection;
 
 class MockTestCatalog
 {
-    public function access(User $user): ?array
-    {
-        return $user->isTeacher() || $user->account_type === AccountType::Trial || $user->activeSchoolSubscription()
-            ? AppUserAccess::resolve($user)
-            : null;
-    }
-
-    public function eligibleQuestions(array $chapterIds, int $curriculum, int $class, int $subject, ?array $access, bool $includePrompts = false): LazyCollection
+    public function eligibleQuestions(array $chapterIds, int $curriculum, int $class, int $subject, array $access, bool $includePrompts = false): LazyCollection
     {
         $questions = Question::query()
             ->whereIn('chapter_id', $chapterIds)
@@ -32,9 +23,7 @@ class MockTestCatalog
                 ->with(['chapter:id,name', 'topic:id,name']);
         }
 
-        if ($access !== null) {
-            AppUserAccess::restrictQuestions($questions, $access, $curriculum, $class, $subject);
-        }
+        AppUserAccess::restrictQuestions($questions, $access, $curriculum, $class, $subject);
 
         return $questions->lazyById()->filter(OnlineTestQuestionMapper::supports(...));
     }

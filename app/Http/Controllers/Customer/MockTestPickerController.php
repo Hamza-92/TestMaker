@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Chapter;
 use App\Models\MockTestAttempt;
 use App\Models\Question;
+use App\Support\AppUserAccess;
 use App\Support\MockTests\MockTestCatalog;
 use App\Support\Questions\QuestionSubmissionCatalog;
 use Illuminate\Http\Request;
@@ -26,7 +27,7 @@ class MockTestPickerController extends Controller
         ]);
         abort_if($validator->fails(), 404);
 
-        $access = $mockTests->access($request->user());
+        $access = AppUserAccess::resolve($request->user());
 
         $scopes = collect($catalog->scopes($access, activeOnly: true));
         $selection = [];

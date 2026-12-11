@@ -43,6 +43,7 @@ interface SubscriptionData {
     status: string;
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
+    allow_mock_tests: boolean;
     allow_qat_tests: boolean;
     allow_subjective_answers: boolean;
     max_teachers: number | null;
@@ -73,6 +74,7 @@ interface FormData {
     access_scope: SubscriptionAccessScope | null;
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
+    allow_mock_tests: boolean;
     allow_qat_tests: boolean;
     allow_subjective_answers: boolean;
     max_teachers: string;
@@ -207,6 +209,7 @@ export default function EditCustomerSubscription({ customer, subscription, planN
         access_scope: subscription.access_scope,
         allow_teachers: subscription.allow_teachers,
         allow_online_mcq_tests: subscription.allow_online_mcq_tests,
+        allow_mock_tests: subscription.allow_mock_tests,
         allow_qat_tests: subscription.allow_qat_tests,
         allow_subjective_answers: subscription.allow_subjective_answers,
         max_teachers: subscription.max_teachers != null ? String(subscription.max_teachers) : '',
@@ -400,6 +403,15 @@ export default function EditCustomerSubscription({ customer, subscription, planN
                                 label="Online MCQ Tests"
                                 checked={data.allow_online_mcq_tests}
                                 onCheckedChange={(checked) => setData('allow_online_mcq_tests', checked)}
+                            />
+
+                            <ToggleField
+                                icon={<ClipboardListIcon />}
+                                label="Mock Tests"
+                                checked={data.allow_mock_tests}
+                                onCheckedChange={(checked) =>
+                                    setData('allow_mock_tests', checked)
+                                }
                             />
 
                             <ToggleField

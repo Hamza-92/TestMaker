@@ -11,6 +11,7 @@ use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
@@ -96,6 +97,38 @@ it('creates a subscription without auto-creating a payment record', function () 
 
     expect(PaymentLog::count())->toBe(0);
     expect($subscription->payment_due_date)->toBeNull();
+    expect($subscription->allow_mock_tests)->toBeFalse();
+});
+
+it('lets superadmin enable, view, and revoke Mock Tests independently of Online MCQ Tests', function () {
+    $admin = makeSuperAdmin();
+    $customer = makeCustomer();
+    $values = [
+        'name' => 'Primary',
+        'amount' => 1200,
+        'started_at' => now()->toDateString(),
+        'duration' => 30,
+        'status' => 'active',
+        'allow_online_mcq_tests' => false,
+    ];
+
+    $this->actingAs($admin)->post(route('superadmin.customers.subscriptions.store', $customer), $values + ['allow_mock_tests' => true])
+        ->assertRedirect();
+
+    $subscription = $customer->subscriptions()->sole();
+    $routeParams = [$customer, $subscription];
+    expect($subscription->allow_mock_tests)->toBeTrue()->and($subscription->allow_online_mcq_tests)->toBeFalse();
+    $this->get(route('superadmin.customers.subscriptions.show', $routeParams))->assertInertia(fn (Assert $page) => $page
+        ->where('subscription.allow_mock_tests', true));
+    $this->get(route('superadmin.customers.subscriptions.edit', $routeParams))->assertInertia(fn (Assert $page) => $page
+        ->where('subscription.allow_mock_tests', true));
+
+    $update = route('superadmin.customers.subscriptions.update', $routeParams);
+    $this->put($update, $values)->assertRedirect();
+    expect($subscription->fresh()->allow_mock_tests)->toBeTrue();
+    $this->put($update, $values + ['allow_mock_tests' => false])->assertRedirect();
+    expect($subscription->fresh()->allow_mock_tests)->toBeFalse();
+    expect($subscription->auditLogs()->where('new_values->allow_mock_tests', false)->exists())->toBeTrue();
 });
 
 it('lets a subscription creator record an initial payment but not review it', function (PaymentMethod $method) {

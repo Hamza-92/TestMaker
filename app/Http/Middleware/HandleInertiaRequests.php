@@ -99,6 +99,7 @@ class HandleInertiaRequests extends Middleware
             'is_owner' => $user->isSchoolOwner(),
             'allow_teachers' => (bool) ($subscription?->allow_teachers ?? false),
             'allow_online_mcq_tests' => (bool) ($subscription?->allow_online_mcq_tests ?? false),
+            'allow_mock_tests' => $user->schoolAllowsMockTests(),
             'allow_qat_tests' => $trialSchool !== null || (bool) ($subscription?->allow_qat_tests ?? false),
             'qat_trial' => $trialSchool ? QatTrial::summary($trialSchool) : null,
             'qat_only' => QatAccess::only($user),

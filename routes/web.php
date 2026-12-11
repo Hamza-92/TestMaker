@@ -251,12 +251,15 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
             Route::delete('templates/{template}', [PaperTemplateController::class, 'destroy'])->name('customer.templates.destroy');
         });
 
-        Route::prefix('mock-tests')->name('customer.mock-tests.')->middleware('teacher.feature:manage_online_tests')->group(function () {
-            Route::get('/', MockTestPickerController::class)->name('index');
-            Route::post('chapters/{chapter}/attempts', [MockTestAttemptController::class, 'store'])->whereNumber('chapter')->name('attempts.store');
+        Route::prefix('mock-tests')->name('customer.mock-tests.')->middleware('teacher.feature:use_mock_tests')->group(function () {
             Route::get('attempts/{attempt}', [MockTestAttemptController::class, 'show'])->whereUuid('attempt')->name('attempts.show');
-            Route::put('attempts/{attempt}/answers/{number}', [MockTestAttemptController::class, 'answer'])->whereUuid('attempt')->whereNumber('number')->name('attempts.answer');
-            Route::post('attempts/{attempt}/submit', [MockTestAttemptController::class, 'submit'])->whereUuid('attempt')->name('attempts.submit');
+
+            Route::middleware('school.feature:allow_mock_tests')->group(function () {
+                Route::get('/', MockTestPickerController::class)->name('index');
+                Route::post('chapters/{chapter}/attempts', [MockTestAttemptController::class, 'store'])->whereNumber('chapter')->name('attempts.store');
+                Route::put('attempts/{attempt}/answers/{number}', [MockTestAttemptController::class, 'answer'])->whereUuid('attempt')->whereNumber('number')->name('attempts.answer');
+                Route::post('attempts/{attempt}/submit', [MockTestAttemptController::class, 'submit'])->whereUuid('attempt')->name('attempts.submit');
+            });
         });
 
         Route::middleware(['school.feature:allow_online_mcq_tests', 'teacher.feature:manage_online_tests'])->group(function () {

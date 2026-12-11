@@ -61,6 +61,7 @@ interface FormData {
     access_scope: SubscriptionAccessScope | null;
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
+    allow_mock_tests: boolean;
     allow_qat_tests: boolean;
     allow_subjective_answers: boolean;
     max_teachers: string;
@@ -217,6 +218,7 @@ export default function AddCustomerSubscription({
         access_scope: null,
         allow_teachers: false,
         allow_online_mcq_tests: false,
+        allow_mock_tests: false,
         allow_qat_tests: false,
         allow_subjective_answers: false,
         max_teachers: '',
@@ -425,6 +427,15 @@ export default function AddCustomerSubscription({
                                 label="Online MCQ Tests"
                                 checked={data.allow_online_mcq_tests}
                                 onCheckedChange={(checked) => setData('allow_online_mcq_tests', checked)}
+                            />
+
+                            <ToggleField
+                                icon={<ClipboardListIcon />}
+                                label="Mock Tests"
+                                checked={data.allow_mock_tests}
+                                onCheckedChange={(checked) =>
+                                    setData('allow_mock_tests', checked)
+                                }
                             />
 
                             <ToggleField

@@ -252,9 +252,11 @@ function ResultActions({
 export default function MockTestComplete({
     attempt,
     review,
+    can_start_mock_tests,
 }: {
     attempt: CompletedAttempt;
     review: ResultAnswer[];
+    can_start_mock_tests: boolean;
 }) {
     const card = useRef<HTMLElement>(null);
     const total = attempt.question_count;
@@ -309,8 +311,11 @@ export default function MockTestComplete({
                 variant="ghost"
                 className="min-h-11 px-0 text-blue-800 dark:text-blue-200 print:hidden"
             >
-                <Link href="/mock-tests">
-                    <ArrowLeftIcon aria-hidden="true" /> More tests
+                <Link
+                    href={can_start_mock_tests ? '/mock-tests' : '/dashboard'}
+                >
+                    <ArrowLeftIcon aria-hidden="true" />
+                    {can_start_mock_tests ? 'More tests' : 'Back to dashboard'}
                 </Link>
             </Button>
 

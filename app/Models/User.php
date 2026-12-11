@@ -96,6 +96,13 @@ class User extends Authenticatable
         return $subscription !== null && $subscription->isActive() && ! $subscription->started_at?->isFuture();
     }
 
+    public function schoolAllowsMockTests(): bool
+    {
+        $subscription = $this->activeSchoolSubscription();
+
+        return $subscription?->allowsMockTests() && (! $this->isTeacher() || $subscription->allow_teachers);
+    }
+
     public function hasTeacherPermission(string $permission): bool
     {
         if (! $this->isTeacher()) {

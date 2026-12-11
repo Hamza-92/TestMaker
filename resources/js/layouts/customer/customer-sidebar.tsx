@@ -40,6 +40,7 @@ interface SchoolContext {
     is_owner: boolean;
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
+    allow_mock_tests: boolean;
     allow_qat_tests: boolean;
     qat_only?: boolean;
     max_teachers: number | null;
@@ -91,7 +92,7 @@ const NAV_GROUPS: NavGroup[] = [
                 label: 'Mock Tests',
                 href: '/mock-tests',
                 icon: TargetIcon,
-                requires: 'manage_online_tests',
+                requires: 'use_mock_tests',
             },
             {
                 label: 'QAT Tests',
@@ -262,6 +263,13 @@ function SidebarContent({
             }
 
             if (item.href === '/qa-tests' && !schoolContext?.allow_qat_tests) {
+                return false;
+            }
+
+            if (
+                item.href === '/mock-tests' &&
+                !schoolContext?.allow_mock_tests
+            ) {
                 return false;
             }
 

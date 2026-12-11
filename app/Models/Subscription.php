@@ -19,6 +19,7 @@ class Subscription extends Model
         'access_scope',
         'allow_teachers',
         'allow_online_mcq_tests',
+        'allow_mock_tests',
         'allow_qat_tests',
         'allow_subjective_answers',
         'max_teachers',
@@ -44,6 +45,7 @@ class Subscription extends Model
             'access_scope' => 'array',
             'allow_teachers' => 'boolean',
             'allow_online_mcq_tests' => 'boolean',
+            'allow_mock_tests' => 'boolean',
             'allow_qat_tests' => 'boolean',
             'allow_subjective_answers' => 'boolean',
             'is_question_based' => 'boolean',
@@ -62,6 +64,11 @@ class Subscription extends Model
     {
         return $this->status === SubscriptionStatus::Active
             && ($this->expired_at === null || $this->expired_at->isFuture());
+    }
+
+    public function allowsMockTests(): bool
+    {
+        return $this->allow_mock_tests && $this->isActive() && ! $this->started_at?->isFuture();
     }
 
     /** Calculate expiry from started_at + duration days and save. */

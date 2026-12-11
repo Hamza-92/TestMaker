@@ -93,6 +93,7 @@ interface Subscription {
     status: SubscriptionStatus;
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
+    allow_mock_tests: boolean;
     allow_qat_tests: boolean;
     allow_subjective_answers: boolean;
     max_teachers: number | null;
@@ -785,6 +786,14 @@ export default function ShowSubscription({
                                         Disabled
                                     </span>
                                 )
+                            }
+                        />
+                        <InfoCell
+                            label="Mock Tests"
+                            value={
+                                subscription.allow_mock_tests
+                                    ? 'Enabled'
+                                    : 'Disabled'
                             }
                         />
                         <InfoCell
