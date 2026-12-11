@@ -37,6 +37,7 @@ interface SubscriptionData {
     name: string;
     amount: string;
     allowed_questions: number | null;
+    remaining_questions: number | null;
     started_at: string | null;
     expired_at: string | null;
     payment_due_date: string | null;
@@ -67,6 +68,7 @@ interface FormData {
     amount: string;
     is_question_based: boolean;
     allowed_questions: string;
+    remaining_questions: string | null;
     started_at: string;
     expired_at: string;
     payment_due_date: string;
@@ -96,8 +98,16 @@ function SectionHeader({ icon, title, description }: { icon: React.ReactNode; ti
     );
 }
 
-function Field({ label, required, error, hint, children }: {
+function Field({
+    label,
+    htmlFor,
+    required,
+    error,
+    hint,
+    children,
+}: {
     label: string;
+    htmlFor?: string;
     required?: boolean;
     error?: string;
     hint?: string;
@@ -105,7 +115,7 @@ function Field({ label, required, error, hint, children }: {
 }) {
     return (
         <div className="min-w-0 space-y-1.5">
-            <Label className="flex items-center gap-1">
+            <Label htmlFor={htmlFor} className="flex items-center gap-1">
                 {label}
                 {required && <span className="text-destructive text-xs">*</span>}
             </Label>
@@ -197,11 +207,15 @@ function DateInput({ className, ...props }: Omit<React.ComponentProps<'input'>, 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function EditCustomerSubscription({ customer, subscription, planNames, patterns, classes, subjects, patternClassMap, classSubjectMap }: Props) {
+    const initialAllowedQuestions =
+        subscription.allowed_questions ??
+        (subscription.is_question_based ? 0 : null);
     const { data, setData, put, processing, errors } = useForm<FormData>({
         name: subscription.name,
         amount: subscription.amount,
         is_question_based: subscription.is_question_based,
-        allowed_questions: subscription.allowed_questions != null ? String(subscription.allowed_questions) : '',
+        allowed_questions: initialAllowedQuestions?.toString() ?? '',
+        remaining_questions: null,
         started_at: subscription.started_at ?? '',
         expired_at: subscription.expired_at ?? '',
         payment_due_date: subscription.payment_due_date ?? '',
@@ -214,6 +228,18 @@ export default function EditCustomerSubscription({ customer, subscription, planN
         allow_subjective_answers: subscription.allow_subjective_answers,
         max_teachers: subscription.max_teachers != null ? String(subscription.max_teachers) : '',
     });
+
+    const allowedQuestions = initialAllowedQuestions ?? 0;
+    const usedQuestions = subscription.is_question_based
+        ? allowedQuestions -
+          (subscription.remaining_questions ?? allowedQuestions)
+        : 0;
+    const automaticBalance =
+        data.allowed_questions === ''
+            ? ''
+            : String(
+                  Math.max(0, Number(data.allowed_questions) - usedQuestions),
+              );
 
     const completionPercent = Math.round(
         [
@@ -360,7 +386,11 @@ export default function EditCustomerSubscription({ customer, subscription, planN
                                 checked={data.is_question_based}
                                 onCheckedChange={(checked) => {
                                     setData('is_question_based', checked);
-                                    if (!checked) setData('allowed_questions', '');
+
+                                    if (!checked) {
+                                        setData('allowed_questions', '');
+                                        setData('remaining_questions', null);
+                                    }
                                 }}
                             />
 
@@ -372,6 +402,43 @@ export default function EditCustomerSubscription({ customer, subscription, planN
                                         min="0"
                                         value={data.allowed_questions}
                                         onChange={(e) => setData('allowed_questions', e.target.value)}
+                                    />
+                                </Field>
+                            )}
+
+                            {data.is_question_based && (
+                                <Field
+                                    label="Remaining Questions"
+                                    htmlFor="remaining_questions"
+                                    error={errors.remaining_questions}
+                                >
+                                    <InputWithIcon
+                                        icon={<HashIcon />}
+                                        id="remaining_questions"
+                                        type="number"
+                                        min="0"
+                                        max={
+                                            data.allowed_questions || undefined
+                                        }
+                                        step="1"
+                                        required
+                                        aria-invalid={Boolean(
+                                            errors.remaining_questions,
+                                        )}
+                                        value={
+                                            data.remaining_questions ??
+                                            automaticBalance
+                                        }
+                                        onChange={(e) => {
+                                            const value = e.target.value;
+
+                                            setData(
+                                                'remaining_questions',
+                                                value === automaticBalance
+                                                    ? null
+                                                    : value,
+                                            );
+                                        }}
                                     />
                                 </Field>
                             )}
