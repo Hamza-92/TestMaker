@@ -380,11 +380,17 @@ class PaperController extends Controller
                     $printablePaper['selectedChapterNumbers'] = $this->legacyPrintChapterNumbers($paperData);
                 }
 
+                $numSets = max(1, min(3, (int) data_get($paperData, 'pdfState.numSets', 1)));
+
                 return [
                     'id' => $paper->id,
                     'subject' => $paper->subject,
                     'className' => $paper->class_name,
                     'paper' => $printablePaper,
+                    'printSet' => [
+                        'numSets' => $numSets,
+                        'activeSetIndex' => max(0, min($numSets - 1, (int) data_get($paperData, 'pdfState.activeSetIndex', 0))),
+                    ],
                     'enableArabicFont' => $arabicSubjectIds->has((int) (data_get($paperData, 'paper.scope.subjectId')
                         ?? data_get($paperData, 'meta.subject.id'))),
                 ];

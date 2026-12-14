@@ -2369,6 +2369,12 @@ input[type='date']::-webkit-calendar-picker-indicator {
         color: #000 !important;
     }
 
+    [data-combined-print='answers_on_paper'] [data-paper-correct-option] {
+        background-color: #dcfce7 !important;
+        text-decoration: underline;
+        print-color-adjust: exact;
+    }
+
     body:has([data-print-paper]) [data-print-set-list] > [data-print-paper] {
         margin-top: 4mm !important;
     }

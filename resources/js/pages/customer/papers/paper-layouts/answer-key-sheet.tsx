@@ -151,7 +151,7 @@ function AnswersSheet({
     return (
         <div style={style} className="answer-key-sheet space-y-4">
             <div
-                className="flex items-center justify-between border-b pb-2"
+                className="flex items-center justify-between border-b pb-2 print:break-after-avoid"
                 style={{ borderColor: settings.textColor + '40' }}
             >
                 <div className="flex items-center gap-2">

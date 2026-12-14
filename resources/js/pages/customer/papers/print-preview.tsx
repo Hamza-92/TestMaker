@@ -8,10 +8,13 @@ import {
     paperTotalMarks,
     storageAssetUrl,
 } from './generate';
+import { ObjectiveAnswerViewControls } from './paper-layouts/objective-answer-view-controls';
+import type { ObjectiveAnswerViewMode } from './paper-layouts/objective-answer-view-controls';
 import {
     paperToolbarClass,
     paperToolbarPrintClass,
 } from './paper-layouts/paper-toolbar-styles';
+import { variantForSet } from './paper-layouts/paper-variant';
 import { PaperWatermark } from './paper-layouts/paper-watermark';
 import {
     getPageDimensions,
@@ -26,6 +29,7 @@ interface Props {
         className: string | null;
         paper: GeneratedPaper;
         enableArabicFont: boolean;
+        printSet: { activeSetIndex: number; numSets: number };
     }[];
     schoolDetails: {
         logo: string | null;
@@ -36,9 +40,6 @@ interface Props {
 
 const noop = () => {};
 const readOnlyView = {
-    activeSetIndex: 0,
-    numSets: 1,
-    viewMode: 'paper' as const,
     printAllSets: false,
     isDownloadingPdf: false,
     canViewSubjectiveAnswers: false,
@@ -92,6 +93,7 @@ const readOnlyView = {
 export default function PrintPreview({ papers, schoolDetails }: Props) {
     const printSheet = useRef<HTMLDivElement>(null);
     const [preparingPrint, setPreparingPrint] = useState(false);
+    const [viewMode, setViewMode] = useState<ObjectiveAnswerViewMode>('paper');
     const firstPaper = papers[0].paper;
     const settings = normalizePaperSettings(firstPaper.settings);
     const dimensions = getPageDimensions(
@@ -145,20 +147,27 @@ export default function PrintPreview({ papers, schoolDetails }: Props) {
                             </Link>
                         </Button>
                         <h1 className="text-sm font-semibold">Print Preview</h1>
-                        <button
-                            type="button"
-                            className={cn(
-                                paperToolbarPrintClass,
-                                'focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60',
-                            )}
-                            disabled={preparingPrint}
-                            onClick={() => void print()}
-                        >
-                            <PrinterIcon className="size-3.5" />
-                            {preparingPrint
-                                ? 'Preparing…'
-                                : `Print ${papers.length} papers`}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <ObjectiveAnswerViewControls
+                                viewMode={viewMode}
+                                onViewModeChange={setViewMode}
+                                disabled={preparingPrint}
+                            />
+                            <button
+                                type="button"
+                                className={cn(
+                                    paperToolbarPrintClass,
+                                    'focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60',
+                                )}
+                                disabled={preparingPrint}
+                                onClick={() => void print()}
+                            >
+                                <PrinterIcon className="size-3.5" />
+                                {preparingPrint
+                                    ? 'Preparing…'
+                                    : `Print ${papers.length} papers`}
+                            </button>
+                        </div>
                     </div>
                 </header>
                 <div className="overflow-x-auto overflow-y-hidden pb-2 print:overflow-visible print:pb-0">
@@ -166,7 +175,7 @@ export default function PrintPreview({ papers, schoolDetails }: Props) {
                         ref={printSheet}
                         data-paper-shell
                         data-paper-preview-only
-                        data-combined-print
+                        data-combined-print={viewMode}
                         className="relative mx-auto bg-white text-black shadow-sm print:shadow-none"
                         style={{
                             width: `${dimensions.width}mm`,
@@ -195,6 +204,7 @@ export default function PrintPreview({ papers, schoolDetails }: Props) {
                                     className,
                                     paper,
                                     enableArabicFont,
+                                    printSet: { activeSetIndex, numSets },
                                 },
                                 index,
                             ) => {
@@ -222,8 +232,14 @@ export default function PrintPreview({ papers, schoolDetails }: Props) {
                                                 ? 'full-header'
                                                 : 'compact-header'
                                         }
-                                        paper={printablePaper}
+                                        paper={variantForSet(
+                                            printablePaper,
+                                            activeSetIndex,
+                                        )}
                                         rawPaper={printablePaper}
+                                        activeSetIndex={activeSetIndex}
+                                        numSets={numSets}
+                                        viewMode={viewMode}
                                         settings={
                                             index === 0
                                                 ? settings

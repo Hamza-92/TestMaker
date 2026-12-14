@@ -59,9 +59,46 @@ test('the print preview receives only the requested papers in their requested or
             ->has('papers', 2)
             ->where('papers.0.id', $urdu->id)
             ->where('papers.0.paper.header.subject', 'اردو')
+            ->where('papers.0.printSet', ['numSets' => 1, 'activeSetIndex' => 0])
             ->where('papers.1.id', $physics->id)
             ->where('papers.1.paper.sections.0.questions.0.answerText', null)
             ->missing('questionPoolsByType'));
+});
+
+test('the print preview keeps each saved set without applying its saved answer mode', function () {
+    $customer = printPreviewCustomer();
+    $keyPaper = paperForPrintPreview($customer, 'Physics');
+    $subjectivePaper = paperForPrintPreview($customer, 'Urdu');
+    $keyData = $keyPaper->paper_data;
+    $keyData['paper']['sections'][] = [
+        'category' => 'Objective Questions',
+        'questions' => [['options' => [['text' => 'Correct objective answer', 'isCorrect' => true]]]],
+    ];
+    $keyPaper->update([
+        'paper_data' => [
+            ...$keyData,
+            'pdfState' => ['viewMode' => 'answer_key', 'numSets' => 3, 'activeSetIndex' => 1],
+        ],
+    ]);
+    $subjectivePaper->update([
+        'paper_data' => [
+            ...$subjectivePaper->paper_data,
+            'pdfState' => ['viewMode' => 'subjective_answers', 'numSets' => 2, 'activeSetIndex' => 2],
+        ],
+    ]);
+
+    $this->actingAs($customer)
+        ->get(route('customer.papers.print-preview', ['ids' => [$keyPaper->id, $subjectivePaper->id]]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('papers.0.printSet', ['numSets' => 3, 'activeSetIndex' => 1])
+            ->missing('papers.0.objectiveAnswerKey')
+            ->missing('papers.0.viewMode')
+            ->where('papers.0.paper.sections.1.questions.0.options.0.isCorrect', true)
+            ->where('papers.0.paper.sections.0.questions.0.answerText', null)
+            ->where('papers.1.printSet', ['numSets' => 2, 'activeSetIndex' => 1])
+            ->missing('papers.1.viewMode')
+            ->where('papers.1.paper.sections.0.questions.0.answerText', null));
 });
 
 test('view-only teachers can print school papers but the entire selection is denied if it includes an inaccessible paper', function () {

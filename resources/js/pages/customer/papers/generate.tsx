@@ -19,7 +19,6 @@ import {
     FileTextIcon,
     GraduationCapIcon,
     GripVerticalIcon,
-    KeyRoundIcon,
     LayersIcon,
     LayoutTemplateIcon,
     ListChecksIcon,
@@ -87,6 +86,7 @@ import { LegacyExamHeader } from './paper-layouts/headers/legacy-exam-header';
 import type { LegacyHeaderTemplate } from './paper-layouts/headers/legacy-exam-header';
 import { formatPaperHeaderDate } from './paper-layouts/headers/paper-header-date';
 import { TabularExamHeader } from './paper-layouts/headers/tabular-exam-header';
+import { ObjectiveAnswerViewControls } from './paper-layouts/objective-answer-view-controls';
 import { preferredPaperSettings } from './paper-layouts/paper-preferences';
 import type { PaperPreferences } from './paper-layouts/paper-preferences';
 import { PaperSettingsDrawer } from './paper-layouts/paper-settings-drawer';
@@ -14594,11 +14594,19 @@ export function GeneratedPaperView({
     const showsPaper =
         activeViewMode === 'paper' || activeViewMode === 'answers_on_paper';
     const isStandaloneBubbleSheet = paper.documentKind === 'bubble-sheet';
-    const bubbleSheetVisible =
-        isStandaloneBubbleSheet || settings.bubbleSheetEnabled;
+    const useSavedBubbleSheet =
+        settings.bubbleSheetEnabled &&
+        !(
+            combinedPrint &&
+            activeViewMode === 'answers_on_paper' &&
+            settings.bubbleSheetMode === 'only'
+        );
+    const bubbleSheetVisible = isStandaloneBubbleSheet || useSavedBubbleSheet;
     const bubbleSheetOnly =
         isStandaloneBubbleSheet ||
-        (settings.bubbleSheetEnabled && settings.bubbleSheetMode === 'only');
+        (useSavedBubbleSheet && settings.bubbleSheetMode === 'only');
+    const showAnswerKey =
+        activeViewMode === 'answer_key' && (combinedPrint || !bubbleSheetOnly);
     const bubbleSheetMedium = paper.sectioning?.medium ?? 'English';
     const effectiveSchoolAddress =
         rawPaper.header.schoolAddress ??
@@ -15592,8 +15600,7 @@ export function GeneratedPaperView({
                                 }
                             />
                         )}
-                        {bubbleSheetOnly ? null : activeViewMode ===
-                          'answer_key' ? (
+                        {showAnswerKey ? (
                             <AnswerKeySheet
                                 paper={paper}
                                 setIndex={activeSetIndex}
@@ -15601,7 +15608,8 @@ export function GeneratedPaperView({
                                 settings={settings}
                                 style={{}}
                             />
-                        ) : activeViewMode === 'subjective_answers' ? (
+                        ) : bubbleSheetOnly ? null : activeViewMode ===
+                          'subjective_answers' ? (
                             <SubjectiveAnswerSheet
                                 paper={paper}
                                 setIndex={activeSetIndex}
@@ -15693,81 +15701,10 @@ export function GeneratedPaperView({
                                         E-Sheet
                                     </button>
                                 )}
-                                <button
-                                    type="button"
-                                    role="switch"
-                                    aria-checked={
-                                        activeViewMode === 'answer_key'
-                                    }
-                                    onClick={() =>
-                                        onViewModeChange(
-                                            activeViewMode === 'answer_key'
-                                                ? 'paper'
-                                                : 'answer_key',
-                                        )
-                                    }
-                                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-                                >
-                                    <KeyRoundIcon className="size-3.5 text-slate-400" />
-                                    <span>Answer Key</span>
-                                    <span
-                                        aria-hidden="true"
-                                        className={cn(
-                                            'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors',
-                                            activeViewMode === 'answer_key'
-                                                ? 'bg-brand-600'
-                                                : 'bg-slate-200 dark:bg-slate-700',
-                                        )}
-                                    >
-                                        <span
-                                            className={cn(
-                                                'size-3.5 rounded-full bg-white shadow-sm transition-transform',
-                                                activeViewMode === 'answer_key'
-                                                    ? 'translate-x-3.5'
-                                                    : 'translate-x-0',
-                                            )}
-                                        />
-                                    </span>
-                                </button>
-                                <button
-                                    type="button"
-                                    role="switch"
-                                    aria-checked={
-                                        activeViewMode === 'answers_on_paper'
-                                    }
-                                    onClick={() =>
-                                        onViewModeChange(
-                                            activeViewMode ===
-                                                'answers_on_paper'
-                                                ? 'paper'
-                                                : 'answers_on_paper',
-                                        )
-                                    }
-                                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-                                >
-                                    <CheckIcon className="size-3.5 text-slate-400" />
-                                    <span>Answers on Paper</span>
-                                    <span
-                                        aria-hidden="true"
-                                        className={cn(
-                                            'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors',
-                                            activeViewMode ===
-                                                'answers_on_paper'
-                                                ? 'bg-brand-600'
-                                                : 'bg-slate-200 dark:bg-slate-700',
-                                        )}
-                                    >
-                                        <span
-                                            className={cn(
-                                                'size-3.5 rounded-full bg-white shadow-sm transition-transform',
-                                                activeViewMode ===
-                                                    'answers_on_paper'
-                                                    ? 'translate-x-3.5'
-                                                    : 'translate-x-0',
-                                            )}
-                                        />
-                                    </span>
-                                </button>
+                                <ObjectiveAnswerViewControls
+                                    viewMode={activeViewMode}
+                                    onViewModeChange={onViewModeChange}
+                                />
                                 {canViewSubjectiveAnswers && (
                                     <button
                                         type="button"
