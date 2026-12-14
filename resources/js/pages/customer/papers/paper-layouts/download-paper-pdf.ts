@@ -10,6 +10,8 @@ const FULL_PIXEL_RATIO = 300 / 96;
 const FAST_PIXEL_RATIO = 2;
 const MAX_FAST_CANVAS_PIXELS = 16_000_000;
 const MAX_FAST_CANVAS_SIDE = 8192;
+const PAGE_CONTENT_SELECTOR =
+    '[data-paper-question], [data-paper-answer-line-set]';
 const TRANSPARENT_IMAGE =
     'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
 const IMAGE_LOAD_TIMEOUT_MS = 12000;
@@ -261,7 +263,7 @@ function measure(root: HTMLElement) {
     };
     const blocks = Array.from(
         root.querySelectorAll(
-            '[data-paper-question], tr, [data-paper-header-frame], [data-paper-continuation-header], [data-bubble-sheet] > div > div',
+            `${PAGE_CONTENT_SELECTOR}, tr, [data-paper-header-frame], [data-paper-continuation-header], [data-bubble-sheet] > div > div`,
         ),
     )
         .map(interval)
@@ -702,17 +704,18 @@ export async function downloadPaperPdf({
                     });
             }
 
-            const questionBounds = needsPageBreak
+            const pageContentBounds = needsPageBreak
                 ? Array.from(
-                      clone.querySelectorAll('[data-paper-question]'),
-                  ).map((question) => {
-                      const rect = question.getBoundingClientRect();
+                      clone.querySelectorAll(PAGE_CONTENT_SELECTOR),
+                      (element) => {
+                          const rect = element.getBoundingClientRect();
 
-                      return {
-                          top: rect.top - cloneRect.top,
-                          bottom: rect.bottom - cloneRect.top,
-                      };
-                  })
+                          return {
+                              top: rect.top - cloneRect.top,
+                              bottom: rect.bottom - cloneRect.top,
+                          };
+                      },
+                  )
                 : [];
 
             // html2canvas can shift the text baseline inside compact cells
@@ -778,12 +781,11 @@ export async function downloadPaperPdf({
                     geometry.lines,
                     geometry.forcedBreaks,
                 );
-                // The old page renderer hides the preceding question during
-                // the overlap. Drop those pixels when slicing a shared image.
-                const sourceTop = questionBounds.reduce(
-                    (top, question) =>
-                        question.bottom <= start + 0.5
-                            ? Math.max(top, Math.min(question.bottom, start))
+                // Drop completed questions and writing sets from the overlap.
+                const sourceTop = pageContentBounds.reduce(
+                    (top, bounds) =>
+                        bounds.bottom <= start + 0.5
+                            ? Math.max(top, Math.min(bounds.bottom, start))
                             : top,
                     Math.max(0, start - bleed),
                 );
@@ -891,17 +893,17 @@ export async function downloadPaperPdf({
                     if (needsPageBreak) {
                         content
                             .querySelectorAll<HTMLElement>(
-                                '[data-paper-question]',
+                                PAGE_CONTENT_SELECTOR,
                             )
-                            .forEach((question, index) => {
-                                const bounds = questionBounds[index];
+                            .forEach((element, index) => {
+                                const bounds = pageContentBounds[index];
 
                                 if (
                                     bounds &&
                                     (bounds.bottom <= start + 0.5 ||
                                         bounds.top >= end - 0.5)
                                 ) {
-                                    question.style.visibility = 'hidden';
+                                    element.style.visibility = 'hidden';
                                 }
                             });
                     }

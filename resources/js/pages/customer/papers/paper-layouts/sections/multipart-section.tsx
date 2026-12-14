@@ -2,6 +2,7 @@ import {
     BilingualQuestionRow,
     splitBilingualParts,
 } from '../questions/bilingual-question-row';
+import { PaperAnswerLines } from '../questions/paper-answer-lines';
 import { QuestionContent } from '../questions/question-content';
 import type { SectionTemplateProps } from '../templates/template-props';
 import { paperPartLabel } from '../types';
@@ -19,6 +20,7 @@ interface Props {
     onPickQuestion: SectionTemplateProps['onPickQuestion'];
     onAnswerLinesChange: SectionTemplateProps['onAnswerLinesChange'];
     onAnswerLineSpacingChange: SectionTemplateProps['onAnswerLineSpacingChange'];
+    onAnswerLineStyleChange: SectionTemplateProps['onAnswerLineStyleChange'];
 }
 
 export function MultipartSection({
@@ -32,6 +34,7 @@ export function MultipartSection({
     onPickQuestion,
     onAnswerLinesChange,
     onAnswerLineSpacingChange,
+    onAnswerLineStyleChange,
 }: Props) {
     const multipart = section.multipart;
 
@@ -244,22 +247,9 @@ export function MultipartSection({
                                             {partMarks}
                                         </div>
                                     )}
-                                    {part.question.answerLines > 0 && (
-                                        <div className="mt-2 flex flex-col">
-                                            {Array.from({
-                                                length: part.question
-                                                    .answerLines,
-                                            }).map((_, lineIndex) => (
-                                                <div
-                                                    key={lineIndex}
-                                                    style={{
-                                                        height: `${part.question.answerLineSpacing ?? 20}px`,
-                                                    }}
-                                                    className="border-b border-dotted border-slate-400"
-                                                />
-                                            ))}
-                                        </div>
-                                    )}
+                                    <PaperAnswerLines
+                                        question={part.question}
+                                    />
                                     {interactive && (
                                         <QuestionHoverActions
                                             canSwap={part.typeId !== null}
@@ -270,6 +260,9 @@ export function MultipartSection({
                                             answerLineSpacing={
                                                 part.question
                                                     .answerLineSpacing ?? 20
+                                            }
+                                            answerLineStyle={
+                                                part.question.answerLineStyle
                                             }
                                             onRandom={() =>
                                                 onRandomQuestion(
@@ -300,6 +293,13 @@ export function MultipartSection({
                                                 value,
                                             ) =>
                                                 onAnswerLineSpacingChange(
+                                                    section.id,
+                                                    part.question.id,
+                                                    value,
+                                                )
+                                            }
+                                            onAnswerLineStyleChange={(value) =>
+                                                onAnswerLineStyleChange(
                                                     section.id,
                                                     part.question.id,
                                                     value,

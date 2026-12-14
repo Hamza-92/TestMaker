@@ -1,8 +1,10 @@
 import { BilingualOptionContent } from '../questions/bilingual-option-content';
 import { BilingualQuestionRow } from '../questions/bilingual-question-row';
+import { PaperAnswerLines } from '../questions/paper-answer-lines';
 import { PassageQuestionContent } from '../questions/passage-question-content';
 import { QuestionContent } from '../questions/question-content';
 import { QuestionTypeHeading } from '../questions/question-type-heading';
+import type { SectionTemplateProps } from '../templates/template-props';
 import {
     clampSectionColumns,
     formatQuestionLabel,
@@ -51,6 +53,7 @@ interface BoxedObjectiveSectionProps {
         questionId: string,
         value: number,
     ) => void;
+    onAnswerLineStyleChange: SectionTemplateProps['onAnswerLineStyleChange'];
     onQuestionImageSizeChange: (
         sectionId: string,
         questionId: string,
@@ -88,6 +91,7 @@ export function BoxedObjectiveSection({
     onRemoveQuestion,
     onAnswerLinesChange,
     onAnswerLineSpacingChange,
+    onAnswerLineStyleChange,
     onQuestionImageSizeChange,
     onColumnsChange,
 }: BoxedObjectiveSectionProps) {
@@ -157,6 +161,7 @@ export function BoxedObjectiveSection({
                         onRemoveQuestion={onRemoveQuestion}
                         onAnswerLinesChange={onAnswerLinesChange}
                         onAnswerLineSpacingChange={onAnswerLineSpacingChange}
+                        onAnswerLineStyleChange={onAnswerLineStyleChange}
                         onQuestionImageSizeChange={onQuestionImageSizeChange}
                     />
                 ))}
@@ -192,6 +197,7 @@ function ObjectiveQuestionRow({
     onRemoveQuestion,
     onAnswerLinesChange,
     onAnswerLineSpacingChange,
+    onAnswerLineStyleChange,
     onQuestionImageSizeChange,
 }: {
     question: GeneratedPaperQuestion;
@@ -214,6 +220,7 @@ function ObjectiveQuestionRow({
         questionId: string,
         value: number,
     ) => void;
+    onAnswerLineStyleChange: SectionTemplateProps['onAnswerLineStyleChange'];
     onQuestionImageSizeChange: (
         sectionId: string,
         questionId: string,
@@ -390,27 +397,14 @@ function ObjectiveQuestionRow({
                     </div>
                 </div>
             )}
-            {question.answerLines > 0 && (
-                <div data-paper-question-divider="t" className="flex flex-col">
-                    {Array.from({ length: question.answerLines }).map(
-                        (_, lineIndex) => (
-                            <div
-                                key={lineIndex}
-                                style={{
-                                    height: `${question.answerLineSpacing ?? 20}px`,
-                                }}
-                                className="border-b border-dotted border-slate-400"
-                            />
-                        ),
-                    )}
-                </div>
-            )}
+            <PaperAnswerLines question={question} boxed />
 
             <QuestionHoverActions
                 canSwap={section.questionTypeId !== null}
                 showAnswerLines
                 answerLines={question.answerLines}
                 answerLineSpacing={question.answerLineSpacing ?? 20}
+                answerLineStyle={question.answerLineStyle}
                 onRandom={() => onRandomQuestion(section.id, question.id)}
                 onPick={() => onPickQuestion(section.id, question.id)}
                 onEdit={() => onEditQuestion(section.id, question.id)}
@@ -420,6 +414,16 @@ function ObjectiveQuestionRow({
                 }
                 onAnswerLineSpacingChange={(value) =>
                     onAnswerLineSpacingChange(section.id, question.id, value)
+                }
+                onAnswerLineStyleChange={
+                    section.category === 'Subjective Questions'
+                        ? (value) =>
+                              onAnswerLineStyleChange(
+                                  section.id,
+                                  question.id,
+                                  value,
+                              )
+                        : undefined
                 }
             />
         </div>

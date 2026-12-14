@@ -1,4 +1,5 @@
 import { splitBilingualParts } from '../questions/bilingual-question-row';
+import { PaperAnswerLines } from '../questions/paper-answer-lines';
 import { PassageQuestionContent } from '../questions/passage-question-content';
 import { QuestionContent } from '../questions/question-content';
 import { QuestionTypeHeading } from '../questions/question-type-heading';
@@ -255,26 +256,13 @@ function FederalQuestionCell({
                     rtl={section.questionTextRtl}
                 />
             )}
-            {question.answerLines > 0 && (
-                <div className="mt-2 flex flex-col">
-                    {Array.from({ length: question.answerLines }).map(
-                        (_, lineIndex) => (
-                            <div
-                                key={lineIndex}
-                                style={{
-                                    height: `${question.answerLineSpacing ?? 20}px`,
-                                }}
-                                className="border-b border-dotted border-slate-400"
-                            />
-                        ),
-                    )}
-                </div>
-            )}
+            <PaperAnswerLines question={question} />
             <QuestionHoverActions
                 canSwap={section.questionTypeId !== null}
                 showAnswerLines
                 answerLines={question.answerLines}
                 answerLineSpacing={question.answerLineSpacing ?? 20}
+                answerLineStyle={question.answerLineStyle}
                 onRandom={() => props.onRandomQuestion(section.id, question.id)}
                 onPick={() => props.onPickQuestion(section.id, question.id)}
                 onEdit={() => props.onEditQuestion(section.id, question.id)}
@@ -284,6 +272,13 @@ function FederalQuestionCell({
                 }
                 onAnswerLineSpacingChange={(value) =>
                     props.onAnswerLineSpacingChange(
+                        section.id,
+                        question.id,
+                        value,
+                    )
+                }
+                onAnswerLineStyleChange={(value) =>
+                    props.onAnswerLineStyleChange(
                         section.id,
                         question.id,
                         value,

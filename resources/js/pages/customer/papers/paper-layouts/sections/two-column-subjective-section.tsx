@@ -1,6 +1,8 @@
 import { BilingualQuestionRow } from '../questions/bilingual-question-row';
+import { PaperAnswerLines } from '../questions/paper-answer-lines';
 import { PassageQuestionContent } from '../questions/passage-question-content';
 import { QuestionTypeHeading } from '../questions/question-type-heading';
+import type { SectionTemplateProps } from '../templates/template-props';
 import { clampSectionColumns, formatQuestionLabel } from '../types';
 import type {
     GeneratedPaperQuestion,
@@ -43,6 +45,7 @@ interface TwoColumnSubjectiveSectionProps {
         questionId: string,
         value: number,
     ) => void;
+    onAnswerLineStyleChange: SectionTemplateProps['onAnswerLineStyleChange'];
     onQuestionImageSizeChange: (
         sectionId: string,
         questionId: string,
@@ -76,6 +79,7 @@ export function TwoColumnSubjectiveSection({
     onRemoveQuestion,
     onAnswerLinesChange,
     onAnswerLineSpacingChange,
+    onAnswerLineStyleChange,
     onQuestionImageSizeChange,
     onColumnsChange,
 }: TwoColumnSubjectiveSectionProps) {
@@ -127,6 +131,7 @@ export function TwoColumnSubjectiveSection({
                         onRemoveQuestion={onRemoveQuestion}
                         onAnswerLinesChange={onAnswerLinesChange}
                         onAnswerLineSpacingChange={onAnswerLineSpacingChange}
+                        onAnswerLineStyleChange={onAnswerLineStyleChange}
                         onQuestionImageSizeChange={onQuestionImageSizeChange}
                     />
                 ))}
@@ -160,6 +165,7 @@ function SubjectiveQuestionItem({
     onRemoveQuestion,
     onAnswerLinesChange,
     onAnswerLineSpacingChange,
+    onAnswerLineStyleChange,
     onQuestionImageSizeChange,
 }: {
     question: GeneratedPaperQuestion;
@@ -180,6 +186,7 @@ function SubjectiveQuestionItem({
         questionId: string,
         value: number,
     ) => void;
+    onAnswerLineStyleChange: SectionTemplateProps['onAnswerLineStyleChange'];
     onQuestionImageSizeChange: (
         sectionId: string,
         questionId: string,
@@ -262,25 +269,7 @@ function SubjectiveQuestionItem({
                             rtl={section.questionTextRtl}
                         />
                     )}
-                    {question.answerLines > 0 && (
-                        <div className="mt-2 flex flex-col">
-                            {Array.from({ length: question.answerLines }).map(
-                                (_, lineIndex) => (
-                                    <div
-                                        key={lineIndex}
-                                        style={{
-                                            // Per-line height drives both writing
-                                            // space and inter-line gap; height=0
-                                            // collapses every line's bottom border
-                                            // onto the same Y, merging into one rule.
-                                            height: `${question.answerLineSpacing ?? 20}px`,
-                                        }}
-                                        className="border-b border-dotted border-slate-400"
-                                    />
-                                ),
-                            )}
-                        </div>
-                    )}
+                    <PaperAnswerLines question={question} />
                 </div>
             )}
             <QuestionHoverActions
@@ -288,6 +277,7 @@ function SubjectiveQuestionItem({
                 showAnswerLines
                 answerLines={question.answerLines}
                 answerLineSpacing={question.answerLineSpacing ?? 20}
+                answerLineStyle={question.answerLineStyle}
                 onRandom={() => onRandomQuestion(section.id, question.id)}
                 onPick={() => onPickQuestion(section.id, question.id)}
                 onEdit={() => onEditQuestion(section.id, question.id)}
@@ -297,6 +287,9 @@ function SubjectiveQuestionItem({
                 }
                 onAnswerLineSpacingChange={(value) =>
                     onAnswerLineSpacingChange(section.id, question.id, value)
+                }
+                onAnswerLineStyleChange={(value) =>
+                    onAnswerLineStyleChange(section.id, question.id, value)
                 }
             />
         </div>

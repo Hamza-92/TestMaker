@@ -1,4 +1,5 @@
 import {
+    AlignJustifyIcon,
     ArrowDownIcon,
     ArrowUpIcon,
     FilePenLineIcon,
@@ -12,21 +13,35 @@ import {
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '../confirm-dialog';
-import { MAX_SECTION_COLUMNS, MIN_SECTION_COLUMNS } from '../types';
+import {
+    MAX_SECTION_COLUMNS,
+    MIN_SECTION_COLUMNS,
+    resolvePaperAnswerLineStyle,
+} from '../types';
+import type { PaperAnswerLineStyle } from '../types';
 
 interface QuestionHoverActionsProps {
     canSwap: boolean;
     showAnswerLines?: boolean;
     answerLines: number;
     answerLineSpacing?: number;
+    answerLineStyle?: PaperAnswerLineStyle;
     onRandom: () => void;
     onPick: () => void;
     onEdit: () => void;
     onDelete?: () => void;
     onAnswerLinesChange: (value: number) => void;
     onAnswerLineSpacingChange?: (value: number) => void;
+    onAnswerLineStyleChange?: (value: PaperAnswerLineStyle) => void;
 }
 
 const SPACING_MIN = 0;
@@ -39,12 +54,14 @@ export function QuestionHoverActions({
     showAnswerLines = false,
     answerLines,
     answerLineSpacing,
+    answerLineStyle,
     onRandom,
     onPick,
     onEdit,
     onDelete,
     onAnswerLinesChange,
     onAnswerLineSpacingChange,
+    onAnswerLineStyleChange,
 }: QuestionHoverActionsProps) {
     const [confirmAction, setConfirmAction] = useState<
         'delete' | 'random' | null
@@ -54,6 +71,7 @@ export function QuestionHoverActions({
     const markerRef = useRef<HTMLSpanElement>(null);
     const targetRef = useRef<HTMLElement | null>(null);
     const toolbarRef = useRef<HTMLDivElement>(null);
+    const lineStyleMenuRef = useRef<HTMLDivElement>(null);
     const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const touchPinnedRef = useRef(false);
 
@@ -82,7 +100,8 @@ export function QuestionHoverActions({
 
             if (
                 !targetRef.current?.contains(focused) &&
-                !toolbarRef.current?.contains(focused)
+                !toolbarRef.current?.contains(focused) &&
+                !lineStyleMenuRef.current?.contains(focused)
             ) {
                 closeToolbar();
             }
@@ -185,7 +204,8 @@ export function QuestionHoverActions({
             if (
                 clicked instanceof Node &&
                 !targetRef.current?.contains(clicked) &&
-                !toolbarRef.current?.contains(clicked)
+                !toolbarRef.current?.contains(clicked) &&
+                !lineStyleMenuRef.current?.contains(clicked)
             ) {
                 closeToolbar();
             }
@@ -265,6 +285,15 @@ export function QuestionHoverActions({
                     onFocusCapture={cancelClose}
                     onBlurCapture={scheduleClose}
                     onKeyDown={(event) => {
+                        if (
+                            event.defaultPrevented ||
+                            lineStyleMenuRef.current?.contains(
+                                event.target as Node,
+                            )
+                        ) {
+                            return;
+                        }
+
                         if (event.key === 'Escape') {
                             targetRef.current?.focus();
                             closeToolbar();
@@ -360,10 +389,53 @@ export function QuestionHoverActions({
                 >
                     <FilePenLineIcon className="size-4" />
                 </ActionButton>
+                {showAnswerLines && onAnswerLineStyleChange && (
+                    <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger
+                            type="button"
+                            aria-label="Line style"
+                            title="Line style"
+                            className="flex size-8 cursor-pointer items-center justify-center rounded-md text-brand-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-brand-300 dark:hover:bg-slate-800"
+                        >
+                            <AlignJustifyIcon className="size-4" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                            ref={lineStyleMenuRef}
+                            data-paper-edit-actions
+                            side="right"
+                            sideOffset={12}
+                            align="start"
+                            className="z-[101] font-sans print:hidden"
+                            onPointerEnter={cancelClose}
+                            onPointerLeave={scheduleClose}
+                        >
+                            <DropdownMenuRadioGroup
+                                value={resolvePaperAnswerLineStyle(
+                                    answerLineStyle,
+                                )}
+                                onValueChange={(value) =>
+                                    onAnswerLineStyleChange(
+                                        resolvePaperAnswerLineStyle(value),
+                                    )
+                                }
+                            >
+                                <DropdownMenuRadioItem value="urdu">
+                                    Urdu
+                                </DropdownMenuRadioItem>
+                                <DropdownMenuRadioItem value="english">
+                                    English
+                                </DropdownMenuRadioItem>
+                                <DropdownMenuRadioItem value="math">
+                                    Math
+                                </DropdownMenuRadioItem>
+                            </DropdownMenuRadioGroup>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                )}
                 {showAnswerLines && (
                     <div
                         className="flex w-full flex-col items-center rounded-lg border border-slate-200 bg-slate-50 py-1 dark:border-slate-700 dark:bg-slate-950/60"
-                        title="Number of answer lines"
+                        title="Number of answer line sets"
                     >
                         <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400">Lines</span>
                         <button
@@ -397,7 +469,7 @@ export function QuestionHoverActions({
                     onAnswerLineSpacingChange && (
                         <div
                             className="flex w-full flex-col items-center rounded-lg border border-slate-200 bg-slate-50 py-1 dark:border-slate-700 dark:bg-slate-950/60"
-                            title="Spacing between answer lines (px)"
+                            title="Spacing between answer line sets (px)"
                         >
                             <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400">Gap</span>
                             <button

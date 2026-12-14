@@ -1,5 +1,6 @@
 import type {
     GeneratedPaperSection,
+    PaperAnswerLineStyle,
     PaperImageSize,
     PaperQuestionNumberingFormat,
 } from '../types';
@@ -51,6 +52,11 @@ export interface SectionTemplateProps {
         sectionId: string,
         questionId: string,
         value: number,
+    ) => void;
+    onAnswerLineStyleChange: (
+        sectionId: string,
+        questionId: string,
+        value: PaperAnswerLineStyle,
     ) => void;
     onQuestionImageSizeChange: (
         sectionId: string,

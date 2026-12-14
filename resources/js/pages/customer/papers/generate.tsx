@@ -150,6 +150,7 @@ import type {
     GeneratedPaperQuestion,
     GeneratedPaperSection,
     GeneratedPaperSectioning,
+    PaperAnswerLineStyle,
     PaperImageSize,
     PaperQuestionOption,
     PaperSettings,
@@ -7479,30 +7480,12 @@ export default function GeneratePaper({
     function updatePaperQuestionAnswerLines(
         sectionId: string,
         questionId: string,
-        answerLines: number,
-    ) {
-        setGeneratedPaper((current) =>
-            current
-                ? {
-                      ...current,
-                      sections: current.sections.map((section) =>
-                          section.id === sectionId
-                              ? updateSectionQuestion(
-                                    section,
-                                    questionId,
-                                    (question) => ({ ...question, answerLines }),
-                                )
-                              : section,
-                      ),
-                  }
-                : current,
-        );
-    }
-
-    function updatePaperQuestionAnswerLineSpacing(
-        sectionId: string,
-        questionId: string,
-        answerLineSpacing: number,
+        changes: Partial<
+            Pick<
+                GeneratedPaperQuestion,
+                'answerLines' | 'answerLineSpacing' | 'answerLineStyle'
+            >
+        >,
     ) {
         setGeneratedPaper((current) =>
             current
@@ -7515,7 +7498,7 @@ export default function GeneratePaper({
                                     questionId,
                                     (question) => ({
                                         ...question,
-                                        answerLineSpacing,
+                                        ...changes,
                                     }),
                                 )
                               : section,
@@ -7576,6 +7559,8 @@ export default function GeneratePaper({
                                         answerLines: question.answerLines,
                                         answerLineSpacing:
                                             question.answerLineSpacing,
+                                        answerLineStyle:
+                                            question.answerLineStyle,
                                     }),
                                 )
                               : section,
@@ -9358,11 +9343,38 @@ export default function GeneratePaper({
                         onAddSection={openAddPaperSectionModal}
                         onQuestionImageSizeChange={updatePaperQuestionImageSize}
                         onQuestionImageChange={updatePaperQuestionImage}
-                        onQuestionAnswerLinesChange={
-                            updatePaperQuestionAnswerLines
+                        onQuestionAnswerLinesChange={(
+                            sectionId,
+                            questionId,
+                            answerLines,
+                        ) =>
+                            updatePaperQuestionAnswerLines(
+                                sectionId,
+                                questionId,
+                                { answerLines },
+                            )
                         }
-                        onQuestionAnswerLineSpacingChange={
-                            updatePaperQuestionAnswerLineSpacing
+                        onQuestionAnswerLineSpacingChange={(
+                            sectionId,
+                            questionId,
+                            answerLineSpacing,
+                        ) =>
+                            updatePaperQuestionAnswerLines(
+                                sectionId,
+                                questionId,
+                                { answerLineSpacing },
+                            )
+                        }
+                        onQuestionAnswerLineStyleChange={(
+                            sectionId,
+                            questionId,
+                            answerLineStyle,
+                        ) =>
+                            updatePaperQuestionAnswerLines(
+                                sectionId,
+                                questionId,
+                                { answerLineStyle },
+                            )
                         }
                         onEditSection={openPaperSectionEditor}
                         onDeleteSection={deletePaperSection}
@@ -14445,6 +14457,7 @@ export function GeneratedPaperView({
     onQuestionImageChange,
     onQuestionAnswerLinesChange,
     onQuestionAnswerLineSpacingChange,
+    onQuestionAnswerLineStyleChange,
     onRandomQuestion,
     onPickQuestion,
     onAddRandomQuestion,
@@ -14530,6 +14543,11 @@ export function GeneratedPaperView({
         sectionId: string,
         questionId: string,
         value: number,
+    ) => void;
+    onQuestionAnswerLineStyleChange: (
+        sectionId: string,
+        questionId: string,
+        value: PaperAnswerLineStyle,
     ) => void;
     onRandomQuestion: (sectionId: string, questionId: string) => void;
     onPickQuestion: (sectionId: string, questionId: string) => void;
@@ -14822,6 +14840,7 @@ export function GeneratedPaperView({
                     onAnswerLineSpacingChange={
                         onQuestionAnswerLineSpacingChange
                     }
+                    onAnswerLineStyleChange={onQuestionAnswerLineStyleChange}
                 />
             );
         }
@@ -14904,6 +14923,9 @@ export function GeneratedPaperView({
                 onAnswerLineSpacingChange={
                     interactive ? onQuestionAnswerLineSpacingChange : () => {}
                 }
+                onAnswerLineStyleChange={
+                    interactive ? onQuestionAnswerLineStyleChange : () => {}
+                }
                 onQuestionImageSizeChange={
                     interactive ? onQuestionImageSizeChange : () => {}
                 }
@@ -14963,6 +14985,9 @@ export function GeneratedPaperView({
                 : () => {},
             onAnswerLineSpacingChange: interactive
                 ? onQuestionAnswerLineSpacingChange
+                : () => {},
+            onAnswerLineStyleChange: interactive
+                ? onQuestionAnswerLineStyleChange
                 : () => {},
             onQuestionImageSizeChange: interactive
                 ? onQuestionImageSizeChange

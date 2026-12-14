@@ -342,6 +342,7 @@ export default function PaperDefaults({
                     onQuestionImageSizeChange={noop}
                     onQuestionAnswerLinesChange={noop}
                     onQuestionAnswerLineSpacingChange={noop}
+                    onQuestionAnswerLineStyleChange={noop}
                     onRandomQuestion={noop}
                     onPickQuestion={noop}
                     onAddRandomQuestion={noop}

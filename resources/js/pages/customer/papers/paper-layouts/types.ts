@@ -1,4 +1,12 @@
 export type PaperImageSize = 'sm' | 'md' | 'lg';
+export type PaperAnswerLineStyle = 'urdu' | 'english' | 'math';
+
+export function resolvePaperAnswerLineStyle(
+    style: unknown,
+): PaperAnswerLineStyle {
+    return style === 'english' || style === 'math' ? style : 'urdu';
+}
+
 export type PaperViewMode =
     | 'paper'
     | 'answer_key'
@@ -45,6 +53,7 @@ export interface GeneratedPaperQuestion {
     passageQuestions?: GeneratedPaperPassageQuestion[];
     answerLines: number;
     answerLineSpacing?: number;
+    answerLineStyle?: PaperAnswerLineStyle;
     answerText?: string | null;
 }
 
