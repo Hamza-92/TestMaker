@@ -1988,9 +1988,6 @@ input[type='date']::-webkit-calendar-picker-indicator {
     > div
     > * {
     max-width: 100%;
-    width: 60px;
-    height: 60px;
-    object-fit: contain;
 }
 
 [data-print-paper] [data-paper-heading] {

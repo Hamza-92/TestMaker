@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
 
 type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';
 
 interface HeaderLogoProps {
     logoUrl?: string;
     schoolName: string;
-    initialSize: number;
+    size?: number;
+    onSizeChange?: (size: number) => void;
     imageClassName: string;
     fallbackClassName: string;
     square?: boolean;
 }
 
+export const DEFAULT_HEADER_LOGO_SIZE = 85;
 const MIN_LOGO_SIZE = 32;
 const MAX_LOGO_SIZE = 320;
 
@@ -24,15 +27,16 @@ const HANDLE_CLASS_NAMES: Record<ResizeCorner, string> = {
 export function HeaderLogo({
     logoUrl,
     schoolName,
-    initialSize,
+    size: controlledSize,
+    onSizeChange,
     imageClassName,
     fallbackClassName,
     square = false,
 }: HeaderLogoProps) {
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
-    const [size, setSize] = useState(() =>
-        Math.min(Math.max(initialSize, MIN_LOGO_SIZE), MAX_LOGO_SIZE),
-    );
+    const [localSize, setLocalSize] = useState(DEFAULT_HEADER_LOGO_SIZE);
+    const size = controlledSize ?? localSize;
+    const setSize = onSizeChange ?? setLocalSize;
     const [isSelected, setIsSelected] = useState(false);
     const logoRef = useRef<HTMLDivElement>(null);
     const resizeRef = useRef<{
@@ -114,23 +118,24 @@ export function HeaderLogo({
                 alt=""
                 draggable={false}
                 onError={() => setFailedUrl(logoUrl)}
-                className={
-                    'block size-full object-cover ' +
-                    (square ? '' : 'rounded-full ') +
-                    imageClassName
-                }
+                className={cn(
+                    'block size-full object-cover',
+                    !square && 'rounded-full',
+                    imageClassName,
+                )}
             />
         ) : (
-            <div className={fallbackClassName + ' size-full'}>{initials}</div>
+            <div className={cn(fallbackClassName, 'size-full')}>{initials}</div>
         );
 
     return (
         <div
-            className={
-                'relative shrink-0 select-none ' + (isSelected ? 'z-20' : '')
-            }
+            className={cn(
+                'relative aspect-square max-w-full shrink-0 select-none',
+                isSelected && 'z-20',
+            )}
             ref={logoRef}
-            style={{ width: size, height: size }}
+            style={{ width: size }}
             onClick={(event) => {
                 event.stopPropagation();
                 setIsSelected(true);

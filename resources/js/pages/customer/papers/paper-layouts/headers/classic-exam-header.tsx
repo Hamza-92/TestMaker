@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { RichTextField } from '../questions/rich-text-field';
 import type { GeneratedPaperHeader } from '../types';
-import { HeaderLogo } from './header-logo';
+import { DEFAULT_HEADER_LOGO_SIZE, HeaderLogo } from './header-logo';
 import {
     formatPaperHeaderDate,
     normalizePaperHeaderDateInput,
@@ -49,6 +50,8 @@ export function ClassicExamHeader({
     onChange,
     onChapterNumbersChange,
 }: ClassicExamHeaderProps) {
+    const [logoSize, setLogoSize] = useState(DEFAULT_HEADER_LOGO_SIZE);
+
     return (
         <div
             data-paper-header-frame
@@ -75,7 +78,7 @@ export function ClassicExamHeader({
             </div>
             <table data-paper-header-table>
                 <colgroup>
-                    <col className="w-48" />
+                    <col style={{ width: logoSize + 2 * paddingX + 12 }} />
                     <col className="w-28" />
                     <col />
                     <col className="w-28" />
@@ -105,7 +108,8 @@ export function ClassicExamHeader({
                                             <HeaderLogo
                                                 logoUrl={logoUrl}
                                                 schoolName={header.schoolName}
-                                                initialSize={60}
+                                                size={logoSize}
+                                                onSizeChange={setLogoSize}
                                                 imageClassName=""
                                                 fallbackClassName="flex size-28 items-center justify-center rounded-full border-2 border-current text-center text-3xl leading-none font-bold"
                                             />

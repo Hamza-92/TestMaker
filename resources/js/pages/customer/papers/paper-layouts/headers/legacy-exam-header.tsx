@@ -91,7 +91,7 @@ function SchoolBlock() {
     );
 }
 
-function Logo({ initialSize = 60 }: { initialSize?: number }) {
+function Logo() {
     const { logoUrl, header } = useLegacy();
 
     return (
@@ -100,7 +100,6 @@ function Logo({ initialSize = 60 }: { initialSize?: number }) {
                 <HeaderLogo
                     logoUrl={logoUrl}
                     schoolName={header.schoolName}
-                    initialSize={initialSize}
                     imageClassName=""
                     fallbackClassName=""
                     square
@@ -825,7 +824,7 @@ function LegacyLayoutLater({ layout }: { layout: number }): ReactNode {
                     <tbody>
                         <tr className="tm-old-nine-term">
                             <td rowSpan={3} className="tm-old-nine-logo">
-                                <Logo initialSize={84} />
+                                <Logo />
                             </td>
                             <td
                                 colSpan={4}
@@ -1224,7 +1223,7 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
                 <div className="tm-old-fifteen">
                     <SchoolBlock />
                     <div className="tm-old-fifteen-body">
-                        <Logo initialSize={72} />
+                        <Logo />
                         <div className="tm-old-fifteen-fields">
                             <BoxedField
                                 name="studentName"
@@ -1306,7 +1305,7 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
             return (
                 <div className="tm-old-seventeen">
                     <div className="tm-old-seventeen-branding">
-                        <Logo initialSize={72} />
+                        <Logo />
                         <div>
                             <SchoolName />
                             <div className="tm-old-seventeen-course">
@@ -1386,7 +1385,7 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
         case 18:
             return (
                 <div className="tm-old-left-logo tm-old-eighteen">
-                    <Logo initialSize={84} />
+                    <Logo />
                     <div className="tm-old-eighteen-content">
                         <div className="tm-old-rounded">
                             <SchoolName />
