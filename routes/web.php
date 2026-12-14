@@ -220,6 +220,7 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
 
         Route::middleware('teacher.feature:manage_own_papers,view_school_papers')->group(function () {
             Route::get('papers', [PaperController::class, 'index'])->name('customer.papers.index');
+            Route::get('papers/print-preview', [PaperController::class, 'printPreview'])->name('customer.papers.print-preview');
             Route::get('papers/{paper}/pdf', [PaperController::class, 'downloadSavedPdf'])->name('customer.papers.pdf.saved');
         });
 

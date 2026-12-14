@@ -14,6 +14,7 @@ import {
     MoreHorizontalIcon,
     PencilIcon,
     PlusIcon,
+    PrinterIcon,
     Trash2Icon,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -252,12 +253,23 @@ export default function PapersIndex({
         [folders],
     );
 
-    /** Only owned papers can be bulk-acted on; the server enforces this too. */
+    const canPrintPapers = activeTab === 'papers';
     const selectableIds = useMemo(
-        () => rows.filter((p) => p.is_mine !== false).map((p) => p.id),
-        [rows],
+        () =>
+            rows
+                .filter(
+                    (paper) =>
+                        canPrintPapers ||
+                        (canManagePapers && paper.is_mine !== false),
+                )
+                .map((paper) => paper.id),
+        [rows, canPrintPapers, canManagePapers],
     );
-    const selectedIds = useMemo(() => [...selected], [selected]);
+    const selectedIds = selectableIds.filter((id) => selected.has(id));
+    const canManageSelection =
+        selectedIds.length > 0 &&
+        canManagePapers &&
+        rows.every((paper) => !selected.has(paper.id) || paper.is_mine !== false);
     const allSelected =
         selectableIds.length > 0 && selected.size === selectableIds.length;
 
@@ -290,7 +302,7 @@ export default function PapersIndex({
         past: string,
         body: Record<string, unknown> = {},
     ): Promise<void> {
-        if (bulkBusy || selectedIds.length === 0) {
+        if (bulkBusy || !canManageSelection) {
             return;
         }
 
@@ -510,7 +522,7 @@ export default function PapersIndex({
                     }
                     actions={
                         <>
-                            {canManagePapers && !selectionMode && selectableIds.length > 0 && (
+                            {!selectionMode && selectableIds.length > 0 && (
                                 <Button onClick={() => setSelectionMode(true)}>
                                     <CheckSquareIcon />
                                     Select
@@ -630,37 +642,55 @@ export default function PapersIndex({
                                     onToggle: toggleAll,
                                 }}
                             >
-                                <Button
-                                    size="sm"
-                                    disabled={bulkBusy || selected.size === 0}
-                                    onClick={() => setBulkMoveOpen(true)}
-                                >
-                                    <FolderIcon />
-                                    Move
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    disabled={bulkBusy || selected.size === 0}
-                                    onClick={() =>
-                                        runBulk(
-                                            '/papers/bulk/duplicate',
-                                            'duplicate',
-                                            'duplicated',
-                                        )
-                                    }
-                                >
-                                    <CopyIcon />
-                                    Duplicate
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="danger"
-                                    disabled={bulkBusy || selected.size === 0}
-                                    onClick={() => setConfirmBulkDelete(true)}
-                                >
-                                    <Trash2Icon />
-                                    Delete
-                                </Button>
+                                {canPrintPapers && (
+                                    <Button
+                                        size="sm"
+                                        disabled={bulkBusy || selectedIds.length < 2}
+                                        onClick={() =>
+                                            router.get('/papers/print-preview', {
+                                                ids: selectedIds,
+                                            })
+                                        }
+                                    >
+                                        <PrinterIcon />
+                                        Print Papers
+                                    </Button>
+                                )}
+                                {canManagePapers && (
+                                    <>
+                                        <Button
+                                            size="sm"
+                                            disabled={bulkBusy || !canManageSelection}
+                                            onClick={() => setBulkMoveOpen(true)}
+                                        >
+                                            <FolderIcon />
+                                            Move
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            disabled={bulkBusy || !canManageSelection}
+                                            onClick={() =>
+                                                runBulk(
+                                                    '/papers/bulk/duplicate',
+                                                    'duplicate',
+                                                    'duplicated',
+                                                )
+                                            }
+                                        >
+                                            <CopyIcon />
+                                            Duplicate
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="danger"
+                                            disabled={bulkBusy || !canManageSelection}
+                                            onClick={() => setConfirmBulkDelete(true)}
+                                        >
+                                            <Trash2Icon />
+                                            Delete
+                                        </Button>
+                                    </>
+                                )}
                             </SelectionBar>
                         )}
 
@@ -706,12 +736,9 @@ export default function PapersIndex({
                                                   paper.folder_id,
                                               )
                                             : null) ?? null;
-                                    // Colleagues' papers are visible but not
-                                    // actionable, so they stay inert in
-                                    // selection mode.
                                     const selectable =
-                                        canManagePapers && selectionMode &&
-                                        paper.is_mine !== false;
+                                        selectionMode &&
+                                        selectableIds.includes(paper.id);
 
                                     return (
                                         <Card
@@ -764,7 +791,7 @@ export default function PapersIndex({
                                                 selectable &&
                                                     'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2',
                                                 selectionMode &&
-                                                    paper.is_mine === false &&
+                                                    !selectable &&
                                                     'opacity-50',
                                                 isSelected &&
                                                     'border-brand-300 bg-brand-50/40 dark:border-brand-500/40 dark:bg-brand-500/[0.07]',

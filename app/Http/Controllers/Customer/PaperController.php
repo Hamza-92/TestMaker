@@ -6,8 +6,10 @@ use App\Enums\AuditEvent;
 use App\Enums\TeacherPermission;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Chapter;
 use App\Models\Paper;
 use App\Models\PaperFolder;
+use App\Models\Subject;
 use App\Support\SchoolTeacherSummary;
 use App\Support\SubjectiveAnswerAccess;
 use App\Support\SubscriptionQuestionQuota;
@@ -333,6 +335,86 @@ class PaperController extends Controller
         return response()->json([
             'updated_at' => $paper->fresh()->updated_at->toISOString(),
         ]);
+    }
+
+    public function printPreview(Request $request): Response
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'list', 'min:2', 'max:'.self::PER_PAGE],
+            'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+        ]);
+
+        $user = $request->user();
+        $papers = Paper::query()
+            ->whereIn('id', $data['ids'])
+            ->whereIn('user_id', $this->visibleUserIds($user))
+            ->get(['id', 'subject', 'class_name', 'paper_data', 'is_draft'])
+            ->keyBy('id');
+
+        abort_unless($papers->count() === count($data['ids']), 403);
+
+        $canViewAnswers = SubjectiveAnswerAccess::allows($user);
+        $arabicSubjectIds = Subject::query()->where('is_arabic', true)->pluck('id')->flip();
+        $school = $user->schoolOwner() ?? $user;
+
+        return Inertia::render('customer/papers/print-preview', [
+            'papers' => array_map(function (int|string $id) use ($papers, $canViewAnswers, $arabicSubjectIds): array {
+                $paper = $papers->get((int) $id);
+                $paperData = $paper->paper_data;
+
+                abort_unless(
+                    ! $paper->is_draft
+                    && is_array($paperData['paper']['header'] ?? null)
+                    && is_array($paperData['paper']['sections'] ?? null)
+                    && ($paperData['paper']['sections'] !== [] || ($paperData['paper']['documentKind'] ?? null) === 'bubble-sheet'),
+                    422,
+                    'The selection includes a draft or a paper without printable content.',
+                );
+
+                if (! $canViewAnswers) {
+                    $paperData = SubjectiveAnswerAccess::redactPaperData($paperData);
+                }
+
+                $printablePaper = $paperData['paper'];
+                if (! isset($printablePaper['chapterNumbersText']) && ! isset($printablePaper['selectedChapterNumbers'])) {
+                    $printablePaper['selectedChapterNumbers'] = $this->legacyPrintChapterNumbers($paperData);
+                }
+
+                return [
+                    'id' => $paper->id,
+                    'subject' => $paper->subject,
+                    'className' => $paper->class_name,
+                    'paper' => $printablePaper,
+                    'enableArabicFont' => $arabicSubjectIds->has((int) (data_get($paperData, 'paper.scope.subjectId')
+                        ?? data_get($paperData, 'meta.subject.id'))),
+                ];
+            }, $data['ids']),
+            'schoolDetails' => [
+                'logo' => $school->logo,
+                'address' => $school->address ?? '',
+                'showAddress' => (bool) $school->is_show_address,
+            ],
+        ]);
+    }
+
+    private function legacyPrintChapterNumbers(array $paperData): array
+    {
+        $selection = $paperData['chapterSelection'] ?? null;
+        if (! is_array($selection) || $selection === []) {
+            return [];
+        }
+
+        return Chapter::query()
+            ->whereKey(array_keys($selection))
+            ->where('pattern_id', (int) (data_get($paperData, 'paper.scope.patternId') ?? data_get($paperData, 'meta.pattern.id')))
+            ->where('class_id', (int) (data_get($paperData, 'paper.scope.classId') ?? data_get($paperData, 'meta.klass.id')))
+            ->where('subject_id', (int) (data_get($paperData, 'paper.scope.subjectId') ?? data_get($paperData, 'meta.subject.id')))
+            ->where('chapter_number', '>', 0)
+            ->distinct()
+            ->orderBy('chapter_number')
+            ->pluck('chapter_number')
+            ->map(fn ($number) => (int) $number)
+            ->all();
     }
 
     public function downloadSavedPdf(

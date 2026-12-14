@@ -484,6 +484,22 @@ input[type='date']::-webkit-calendar-picker-indicator {
     display: none;
 }
 
+[data-customer-content]:has(> [data-combined-print-preview]) {
+    padding-top: 0;
+}
+
+[data-combined-paper] + [data-combined-paper] {
+    margin-block-start: 4mm;
+}
+
+[data-compact-print-header] {
+    border: var(--paper-header-border-width, 1px)
+        var(--paper-header-border-style, solid) currentColor;
+    font-size: min(var(--paper-header-size, 0.875rem), 0.875rem);
+    line-height: 1.4;
+    break-inside: avoid-page;
+}
+
 .rich-question-editor :where(h3, h4) {
     margin: 0.35rem 0 0.2rem;
     font-weight: 700;
@@ -2269,6 +2285,11 @@ input[type='date']::-webkit-calendar-picker-indicator {
         display: none !important;
     }
 
+    [data-customer-content]:has(> [data-combined-print-preview])
+        > :not([data-combined-print-preview]) {
+        display: none !important;
+    }
+
     body:has([data-print-paper]) [data-customer-layout],
     body:has([data-print-paper]) [data-customer-main],
     body:has([data-print-paper]) [data-customer-content],
@@ -2303,6 +2324,37 @@ input[type='date']::-webkit-calendar-picker-indicator {
     body[data-side-by-side-print] [data-side-by-side-column] {
         break-inside: auto;
         page-break-inside: auto;
+    }
+
+    body:has([data-print-paper]) [data-combined-print] [data-combined-paper] {
+        background: transparent !important;
+        break-inside: auto;
+    }
+
+    body:has([data-print-paper])
+        [data-combined-print]
+        [data-combined-paper]
+        + [data-combined-paper] {
+        margin-block-start: 4mm !important;
+    }
+
+    [data-combined-print] > [data-paper-watermark] {
+        position: fixed;
+        inset: 0 !important;
+        height: auto !important;
+    }
+
+    [data-combined-print] > [data-paper-watermark] ~ [data-paper-watermark] {
+        display: none;
+    }
+
+    [data-combined-paper]
+        :is(
+            [data-combined-paper-header],
+            [data-paper-heading],
+            [data-paper-federal-section-heading]
+        ) {
+        break-after: avoid-page;
     }
 
     [data-print-paper] [data-paper-section-page-break] {

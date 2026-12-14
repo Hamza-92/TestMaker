@@ -81,6 +81,7 @@ import { GoBackDialog } from './paper-layouts/go-back-dialog';
 import { BannerExamHeader } from './paper-layouts/headers/banner-exam-header';
 import { CenteredExamHeader } from './paper-layouts/headers/centered-exam-header';
 import { ClassicExamHeader } from './paper-layouts/headers/classic-exam-header';
+import { CompactPrintHeader } from './paper-layouts/headers/compact-print-header';
 import { FormalExamHeader } from './paper-layouts/headers/formal-exam-header';
 import { LegacyExamHeader } from './paper-layouts/headers/legacy-exam-header';
 import type { LegacyHeaderTemplate } from './paper-layouts/headers/legacy-exam-header';
@@ -89,6 +90,10 @@ import { TabularExamHeader } from './paper-layouts/headers/tabular-exam-header';
 import { preferredPaperSettings } from './paper-layouts/paper-preferences';
 import type { PaperPreferences } from './paper-layouts/paper-preferences';
 import { PaperSettingsDrawer } from './paper-layouts/paper-settings-drawer';
+import {
+    paperToolbarClass,
+    paperToolbarPrintClass,
+} from './paper-layouts/paper-toolbar-styles';
 import {
     SET_LABELS,
     setLabelFor,
@@ -2308,7 +2313,7 @@ function multipartChoiceMarksMismatch(state: QuestionSelectionState): boolean {
     });
 }
 
-function paperTotalMarks(paper: GeneratedPaper): number {
+export function paperTotalMarks(paper: GeneratedPaper): number {
     const countedMultipartGroups = new Set<string>();
 
     return roundMarks(
@@ -3416,7 +3421,7 @@ function draftTimeAgo(timestamp: number): string {
     return `${Math.floor(hours / 24)}d ago`;
 }
 
-function storageAssetUrl(value: unknown): string {
+export function storageAssetUrl(value: unknown): string {
     if (typeof value !== 'string') {
         return '';
     }
@@ -14468,6 +14473,7 @@ export function GeneratedPaperView({
     onPickerSelect,
     onPickerClose,
     previewOnly = false,
+    combinedPrint,
     showSettingsDrawer = true,
     toolbarExtras,
     footerActions,
@@ -14559,6 +14565,7 @@ export function GeneratedPaperView({
     onPickerSelect: (question: ManualQuestion) => void;
     onPickerClose: () => void;
     previewOnly?: boolean;
+    combinedPrint?: 'full-header' | 'compact-header';
     showSettingsDrawer?: boolean;
     toolbarExtras?: ReactNode;
     footerActions?: ReactNode;
@@ -15425,6 +15432,192 @@ export function GeneratedPaperView({
             );
         });
     }
+    function renderActivePaper() {
+        const PaperElement = combinedPrint ? 'article' : 'main';
+        const chapterNumbers =
+            paper.chapterNumbersText ??
+            (paper.selectedChapterNumbers === undefined
+                ? fallbackChapterNumbers
+                : paperChapterNumbers(paper));
+        const header = (
+            <PaperHeader
+                template={settings.headerTemplate}
+                chapterNumbers={chapterNumbers}
+                header={{
+                    ...paper.header,
+                    marks: totalMarks || null,
+                    type: answersTitle
+                        ? `${answersTitle}${numSets > 1 ? ` — Set ${setLabelFor(activeSetIndex)}` : ''}`
+                        : paper.header.type,
+                }}
+                logoUrl={defaultWatermarkLogoUrl}
+                address={effectiveSchoolAddress}
+                showAddress={effectiveSchoolAddress.trim() !== ''}
+                schoolNameSize={settings.schoolNameSize}
+                addressSize={settings.addressSize}
+                onChange={answersTitle ? () => {} : onHeaderChange}
+                onChapterNumbersChange={
+                    !answersTitle &&
+                    !previewOnly &&
+                    onChapterNumbersChange &&
+                    (paper.chapterNumbersText !== undefined ||
+                        (paper.selectedChapterNumbers?.length ??
+                            0) > 0 ||
+                        fallbackChapterNumbers !== '')
+                        ? onChapterNumbersChange
+                        : undefined
+                }
+                paddingX={settings.headerPaddingX}
+                paddingY={settings.headerPaddingY}
+            />
+        );
+
+        return (
+            <PaperElement
+                data-print-paper
+                data-combined-paper={combinedPrint ? '' : undefined}
+                onDoubleClick={(event) => {
+                    if (previewOnly || !onQuestionImageChange) {
+                        return;
+                    }
+
+                    const target = event.target;
+
+                    if (
+                        !(target instanceof HTMLImageElement) ||
+                        target.closest('.katex')
+                    ) {
+                        return;
+                    }
+
+                    const question = target.closest<HTMLElement>(
+                        '[data-paper-section-id][data-paper-question-id]',
+                    );
+
+                    if (
+                        !question?.dataset.paperSectionId ||
+                        !question.dataset.paperQuestionId
+                    ) {
+                        return;
+                    }
+
+                    event.preventDefault();
+                    setImageTarget({
+                        selectionId: ++imageSelectionSerial.current,
+                        image: target,
+                        sectionId: question.dataset.paperSectionId,
+                        questionId: question.dataset.paperQuestionId,
+                    });
+                }}
+                data-repeat-table-headers={
+                    settings.repeatTableHeaders ? 'true' : undefined
+                }
+                data-paper-set-index={activeSetIndex}
+                data-paper-copy-index={0}
+                data-paper-forced-page-break={
+                    separateCategoryPages ||
+                    (bubbleSheetVisible &&
+                        !bubbleSheetOnly &&
+                        settings.bubbleSheetMode === 'separate-page')
+                        ? 'true'
+                        : undefined
+                }
+                style={
+                    combinedPrint
+                        ? {
+                              ...paperShellStyle,
+                              width: '100%',
+                              minHeight: 0,
+                              padding: 0,
+                          }
+                        : paperShellStyle
+                }
+                className={
+                    combinedPrint
+                        ? 'relative'
+                        : 'relative mx-auto overflow-hidden bg-white shadow-sm shadow-slate-900/10 print:overflow-visible print:shadow-none'
+                }
+            >
+                {!combinedPrint && (
+                    <PaperWatermark
+                        type={settings.watermarkType}
+                        schoolName={paper.header.schoolName}
+                        logoUrl={activeWatermarkLogoUrl}
+                        textSize={settings.watermarkTextSize}
+                        logoSize={settings.watermarkLogoSize}
+                        opacity={watermarkOpacity}
+                        pageHeightMm={pageDims.height}
+                        marginTopMm={settings.marginTop}
+                        marginBottomMm={settings.marginBottom}
+                    />
+                )}
+                <div className="relative z-10">
+                    {combinedPrint === 'compact-header' ? (
+                        <CompactPrintHeader
+                            header={{
+                                ...paper.header,
+                                marks: totalMarks || paper.header.marks,
+                            }}
+                            chapterNumbers={chapterNumbers}
+                        />
+                    ) : combinedPrint ? (
+                        <div data-combined-paper-header inert>
+                            {header}
+                        </div>
+                    ) : (
+                        header
+                    )}
+                    <div
+                        className="flex flex-col"
+                        style={{
+                            marginTop: `${settings.sectionSpacing}mm`,
+                            gap: `${settings.sectionSpacing}mm`,
+                        }}
+                    >
+                        {showsPaper && bubbleSheetVisible && (
+                            <BubbleSheet
+                                count={settings.bubbleSheetQuestionCount}
+                                medium={bubbleSheetMedium}
+                                settings={settings}
+                                onEditHeading={
+                                    combinedPrint
+                                        ? undefined
+                                        : () => setIsBubbleSheetHeadingEditorOpen(true)
+                                }
+                                pageBreakAfter={
+                                    !bubbleSheetOnly &&
+                                    settings.bubbleSheetMode ===
+                                        'separate-page' &&
+                                    paper.sections.length > 0
+                                }
+                            />
+                        )}
+                        {bubbleSheetOnly ? null : activeViewMode ===
+                          'answer_key' ? (
+                            <AnswerKeySheet
+                                paper={paper}
+                                setIndex={activeSetIndex}
+                                showSetLabel={numSets > 1}
+                                settings={settings}
+                                style={{}}
+                            />
+                        ) : activeViewMode === 'subjective_answers' ? (
+                            <SubjectiveAnswerSheet
+                                paper={paper}
+                                setIndex={activeSetIndex}
+                                showSetLabel={numSets > 1}
+                                settings={settings}
+                                style={{}}
+                            />
+                        ) : (
+                            renderPaperSections(paper, !combinedPrint)
+                        )}
+                    </div>
+                </div>
+            </PaperElement>
+        );
+    }
+
     function handleBackClick() {
         if (isStandaloneBubbleSheet) {
             onGoBack();
@@ -15437,6 +15630,15 @@ export function GeneratedPaperView({
         } else {
             setIsConfirmingBack(true);
         }
+    }
+
+    if (combinedPrint) {
+        return (
+            <ArabicQuestionFontProvider enabled={enableArabicFont}>
+                {combinedPrint === 'full-header' && <style>{pageRule}</style>}
+                {renderActivePaper()}
+            </ArabicQuestionFontProvider>
+        );
     }
 
     if (showESheet && !isStandaloneBubbleSheet) {
@@ -15467,7 +15669,7 @@ export function GeneratedPaperView({
                 data-paper-preview-only={previewOnly ? '' : undefined}
                 className="w-full space-y-3"
             >
-                <div className="mx-auto flex w-full flex-wrap items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-slate-900/70 print:hidden">
+                <div className={paperToolbarClass}>
                     <div className={previewOnly ? 'hidden' : 'contents'}>
                         {!isStandaloneBubbleSheet && (
                             <>
@@ -16238,7 +16440,7 @@ export function GeneratedPaperView({
                                     ? 'Adjust Scale in the print dialog'
                                     : 'Print now, or choose Save as PDF in the browser dialog'
                             }
-                            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-2.5 text-xs font-bold text-white transition-colors hover:bg-brand-700 dark:bg-brand-500 dark:text-white"
+                            className={paperToolbarPrintClass}
                         >
                             <PrinterIcon className="size-3.5" />
                             {printJobs.length > 1
@@ -16259,150 +16461,7 @@ export function GeneratedPaperView({
                     </p>
                 )}
                 <style>{pageRule}</style>
-                <main
-                    data-print-paper
-                    onDoubleClick={(event) => {
-                        if (previewOnly || !onQuestionImageChange) {
-                            return;
-                        }
-
-                        const target = event.target;
-
-                        if (
-                            !(target instanceof HTMLImageElement) ||
-                            target.closest('.katex')
-                        ) {
-                            return;
-                        }
-
-                        const question = target.closest<HTMLElement>(
-                            '[data-paper-section-id][data-paper-question-id]',
-                        );
-
-                        if (
-                            !question?.dataset.paperSectionId ||
-                            !question.dataset.paperQuestionId
-                        ) {
-                            return;
-                        }
-
-                        event.preventDefault();
-                        setImageTarget({
-                            selectionId: ++imageSelectionSerial.current,
-                            image: target,
-                            sectionId: question.dataset.paperSectionId,
-                            questionId: question.dataset.paperQuestionId,
-                        });
-                    }}
-                    data-repeat-table-headers={
-                        settings.repeatTableHeaders ? 'true' : undefined
-                    }
-                    data-paper-set-index={activeSetIndex}
-                    data-paper-copy-index={0}
-                    data-paper-forced-page-break={
-                        separateCategoryPages ||
-                        (bubbleSheetVisible &&
-                            !bubbleSheetOnly &&
-                            settings.bubbleSheetMode === 'separate-page')
-                            ? 'true'
-                            : undefined
-                    }
-                    style={paperShellStyle}
-                    className="relative mx-auto overflow-hidden bg-white shadow-sm shadow-slate-900/10 print:overflow-visible print:shadow-none"
-                >
-                    <PaperWatermark
-                        type={settings.watermarkType}
-                        schoolName={paper.header.schoolName}
-                        logoUrl={activeWatermarkLogoUrl}
-                        textSize={settings.watermarkTextSize}
-                        logoSize={settings.watermarkLogoSize}
-                        opacity={watermarkOpacity}
-                        pageHeightMm={pageDims.height}
-                        marginTopMm={settings.marginTop}
-                        marginBottomMm={settings.marginBottom}
-                    />
-                    <div className="relative z-10">
-                        <PaperHeader
-                            template={settings.headerTemplate}
-                            chapterNumbers={
-                                paper.chapterNumbersText ??
-                                (paper.selectedChapterNumbers === undefined
-                                    ? fallbackChapterNumbers
-                                    : paperChapterNumbers(paper))
-                            }
-                            header={{
-                                ...paper.header,
-                                marks: totalMarks || null,
-                                type: answersTitle
-                                    ? `${answersTitle}${numSets > 1 ? ` — Set ${setLabelFor(activeSetIndex)}` : ''}`
-                                    : paper.header.type,
-                            }}
-                            logoUrl={defaultWatermarkLogoUrl}
-                            address={effectiveSchoolAddress}
-                            showAddress={effectiveSchoolAddress.trim() !== ''}
-                            schoolNameSize={settings.schoolNameSize}
-                            addressSize={settings.addressSize}
-                            onChange={answersTitle ? () => {} : onHeaderChange}
-                            onChapterNumbersChange={
-                                !answersTitle &&
-                                !previewOnly &&
-                                onChapterNumbersChange &&
-                                (paper.chapterNumbersText !== undefined ||
-                                    (paper.selectedChapterNumbers?.length ??
-                                        0) > 0 ||
-                                    fallbackChapterNumbers !== '')
-                                    ? onChapterNumbersChange
-                                    : undefined
-                            }
-                            paddingX={settings.headerPaddingX}
-                            paddingY={settings.headerPaddingY}
-                        />
-                        <div
-                            className="flex flex-col"
-                            style={{
-                                marginTop: `${settings.sectionSpacing}mm`,
-                                gap: `${settings.sectionSpacing}mm`,
-                            }}
-                        >
-                            {showsPaper && bubbleSheetVisible && (
-                                <BubbleSheet
-                                    count={settings.bubbleSheetQuestionCount}
-                                    medium={bubbleSheetMedium}
-                                    settings={settings}
-                                    onEditHeading={() =>
-                                        setIsBubbleSheetHeadingEditorOpen(true)
-                                    }
-                                    pageBreakAfter={
-                                        !bubbleSheetOnly &&
-                                        settings.bubbleSheetMode ===
-                                            'separate-page' &&
-                                        paper.sections.length > 0
-                                    }
-                                />
-                            )}
-                            {bubbleSheetOnly ? null : activeViewMode ===
-                              'answer_key' ? (
-                                <AnswerKeySheet
-                                    paper={paper}
-                                    setIndex={activeSetIndex}
-                                    showSetLabel={numSets > 1}
-                                    settings={settings}
-                                    style={{}}
-                                />
-                            ) : activeViewMode === 'subjective_answers' ? (
-                                <SubjectiveAnswerSheet
-                                    paper={paper}
-                                    setIndex={activeSetIndex}
-                                    showSetLabel={numSets > 1}
-                                    settings={settings}
-                                    style={{}}
-                                />
-                            ) : (
-                                renderPaperSections(paper, true)
-                            )}
-                        </div>
-                    </div>
-                </main>
+                {renderActivePaper()}
 
                 {imageTarget && onQuestionImageChange && (
                     <PaperImageEditor
