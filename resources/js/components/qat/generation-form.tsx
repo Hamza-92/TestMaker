@@ -67,6 +67,7 @@ type PoolType = {
     is_objective: boolean;
     total: number;
     or_partner_id: number | null;
+    marks: number;
 };
 type Pool = {
     hidden_type_ids: number[];
@@ -91,6 +92,7 @@ type QatTemplate = {
         required_questions?: number;
         marks: number;
         marks_mode?: QatMarksMode;
+        marks_type_id?: number;
     }[];
 };
 type ManualChoice = { question: QatQuestion; marks: number };
@@ -142,6 +144,10 @@ function templateFits(
     sections: QatTemplate['sections'],
     available: (id: number) => number,
 ) {
+    if (sections.some((section) => section.marks_type_id !== undefined)) {
+        return true;
+    }
+
     const totals = new Map<number, number>();
 
     for (const { question_type_id: id, quantity } of sections) {
@@ -297,6 +303,7 @@ export type QatReviewSelection = {
         required: number;
         marks: number;
         marksMode?: QatMarksMode;
+        fixedMarks?: boolean;
         available: number;
         autoOr?: AutoOrOption;
     }[];
@@ -532,6 +539,10 @@ export default function QatGenerationForm({
     );
     const selectedTemplate =
         availableTemplates.find((item) => item.id === templateId) ?? null;
+    const managedMarks =
+        selectedTemplate?.sections.some(
+            (section) => section.marks_type_id !== undefined,
+        ) ?? false;
     const paperMinutes = minutes;
     const targetChapterKey = targetCoverage.map((item) => item.id).join(',');
     const monthKey = months.join(',');
@@ -546,12 +557,12 @@ export default function QatGenerationForm({
     const autoGroups = useMemo(
         () =>
             new Map(
-                (mode === 'auto'
+                (mode === 'auto' || managedMarks
                     ? (currentPool?.auto_or_groups ?? [])
                     : []
                 ).map((group) => [group.type_ids[0], group]),
             ),
-        [currentPool, mode],
+        [currentPool, mode, managedMarks],
     );
     const typesById = useMemo(
         () =>
@@ -560,12 +571,12 @@ export default function QatGenerationForm({
     );
     const activePairs = useMemo(
         () =>
-            (mode === 'auto' ? [] : orPairs).filter(
+            (mode === 'auto' || managedMarks ? [] : orPairs).filter(
                 (pair) =>
                     typesById.get(pair.type_id)?.or_partner_id ===
                     pair.partner_id,
             ),
-        [mode, orPairs, typesById],
+        [mode, managedMarks, orPairs, typesById],
     );
     const partnersByPrimary = useMemo(
         () =>
@@ -576,7 +587,9 @@ export default function QatGenerationForm({
         () => new Set(activePairs.map((pair) => pair.partner_id)),
         [activePairs],
     );
-    const orOptions = (mode === 'auto' ? [] : poolTypes).flatMap((type) => {
+    const orOptions = (
+        mode === 'auto' || managedMarks ? [] : poolTypes
+    ).flatMap((type) => {
         const partner = typesById.get(type.or_partner_id ?? 0);
 
         if (!partner || suppressedTypes.has(type.id)) {
@@ -697,7 +710,11 @@ export default function QatGenerationForm({
                     question_type_id: id,
                     quantity: 0,
                     required_questions: 0,
-                    marks: type.is_objective ? 1 : 2,
+                    marks: managedMarks
+                        ? type.marks
+                        : type.is_objective
+                          ? 1
+                          : 2,
                     name: type.name,
                 });
                 presentTypes.add(id);
@@ -757,6 +774,7 @@ export default function QatGenerationForm({
         currentPool,
         questionTypeNames,
         autoGroups,
+        managedMarks,
         templateId,
         typeRanks,
         typesById,
@@ -834,7 +852,7 @@ export default function QatGenerationForm({
     for (const row of autoRows) {
         const group = autoGroups.get(row.question_type_id);
 
-        if (!group) {
+        if (!group || managedMarks) {
             continue;
         }
 
@@ -989,7 +1007,7 @@ export default function QatGenerationForm({
         ) &&
         activeAutoRows.every(
             (row) =>
-                row.available >= row.quantity &&
+                (managedMarks || row.available >= row.quantity) &&
                 Number.isInteger(row.quantity) &&
                 row.quantity <= 100 &&
                 Number.isInteger(row.required_questions) &&
@@ -1093,6 +1111,7 @@ export default function QatGenerationForm({
                   count: type.quantity,
                   required: type.required_questions ?? type.quantity,
                   marksMode: type.marks_mode,
+                  fixedMarks: managedMarks,
                   marks: Number(
                       blockMarks(
                           type.marks,
@@ -1137,7 +1156,12 @@ export default function QatGenerationForm({
     }, [questionScopeKey]);
 
     useEffect(() => {
-        if (!manualTemplate || poolScopeKey !== questionScopeKey || !pool) {
+        if (
+            !manualTemplate ||
+            managedMarks ||
+            poolScopeKey !== questionScopeKey ||
+            !pool
+        ) {
             return;
         }
 
@@ -1202,6 +1226,7 @@ export default function QatGenerationForm({
         });
     }, [
         manualTemplate,
+        managedMarks,
         pool,
         poolScopeKey,
         questionScopeKey,
@@ -1501,9 +1526,11 @@ export default function QatGenerationForm({
         !poolError &&
         poolScopeKey === questionScopeKey &&
         (!usesDistribution ||
-            (templateHasEnoughQuestions && variantsHaveEnoughQuestions)) &&
+            (templateHasEnoughQuestions &&
+                (managedMarks || variantsHaveEnoughQuestions))) &&
         (usesDistribution || !manualPairError) &&
         (!manualTemplate ||
+            managedMarks ||
             (matchesManualDistribution && remainingManual.length === 0)) &&
         name.trim().length > 0 &&
         paperMinutes >= 10 &&
@@ -1567,7 +1594,7 @@ export default function QatGenerationForm({
                     allow_repeat: mode === 'auto' && allowRepeat,
                     past_paper: pastPaper,
                     manual_questions:
-                        mode === 'manual'
+                        mode === 'manual' && !managedMarks
                             ? selectedManual.map(({ question, marks }) => ({
                                   id: question.id,
                                   marks,
@@ -1747,7 +1774,8 @@ export default function QatGenerationForm({
                         : [],
                 totalQuestions: summaryHasCurrentQuestions ? totalQuestions : 0,
                 totalMarks: summaryTotalMarks,
-                variantsHaveEnoughQuestions,
+                variantsHaveEnoughQuestions:
+                    managedMarks || variantsHaveEnoughQuestions,
                 canGenerate,
                 saving,
                 error: saveError,

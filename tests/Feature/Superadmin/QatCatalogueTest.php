@@ -325,7 +325,7 @@ test('QAT transfer copies one scope once and can assign it to another month', fu
     $templatePayload = [
         'qat_subject_id' => $qatSubjectId, 'name' => 'Monthly practice',
         'category' => 'Practice', 'minutes' => 40, 'status' => true,
-        'sections' => [['question_type_id' => $type->id, 'quantity' => 2, 'required_questions' => 1, 'marks' => 2]],
+        'sections' => [['question_type_id' => $type->id, 'quantity' => 2, 'required_questions' => 1]],
     ];
     $this->actingAs($admin)->get(route('superadmin.qat-templates.index'))
         ->assertOk()->assertInertia(fn (Assert $page) => $page
@@ -407,7 +407,7 @@ test('QAT transfer copies one scope once and can assign it to another month', fu
         ->assertOk()
         ->assertJsonPath('question.content.prompt_en', 'What do leaves do?')
         ->assertJsonPath('question.is_past_qat_paper', true)
-        ->assertJsonPath('question.marks', null)
+        ->assertJsonMissingPath('question.marks')
         ->assertJsonPath('question.content.options.0.text_en', 'Make food')
         ->assertJsonPath('question.chapter_id', $qatChapterId)
         ->assertJsonPath('lockedChapterId', $qatChapterId);
@@ -431,12 +431,7 @@ test('QAT transfer copies one scope once and can assign it to another month', fu
     $this->actingAs($admin)->putJson(route('superadmin.qat-catalogue.questions.update', $questionRoute), [
         ...$editPayload, 'content' => [...$editPayload['content'], 'options' => []],
     ])->assertUnprocessable()->assertJsonValidationErrors('content.options');
-    $this->putJson(route('superadmin.qat-catalogue.questions.update', $questionRoute), [
-        ...$editPayload, 'marks' => -1,
-    ])->assertUnprocessable()->assertJsonValidationErrors('marks');
-    $this->putJson(route('superadmin.qat-catalogue.questions.update', $questionRoute), [
-        ...$editPayload, 'marks' => '2.5',
-    ])
+    $this->putJson(route('superadmin.qat-catalogue.questions.update', $questionRoute), $editPayload)
         ->assertOk()->assertJsonPath('id', $qatQuestionId);
     expect(DB::table('qat_classes')->value('name'))->toBe('QAT Class 5')
         ->and((bool) DB::table('qat_questions')->value('is_past_qat_paper'))->toBeFalse()
@@ -445,7 +440,6 @@ test('QAT transfer copies one scope once and can assign it to another month', fu
         ->and(DB::table('qat_topics')->value('name'))->toBe('QAT Leaves')
         ->and(DB::table('qat_chapter_months')->pluck('month')->sort()->values()->all())->toBe([4, 6])
         ->and(json_decode(DB::table('qat_questions')->value('question_data'), true)['statement_en'])->toBe('How do leaves make food?')
-        ->and(json_decode(DB::table('qat_questions')->value('question_data'), true)['qat_marks'])->toBe(2.5)
         ->and(json_decode(DB::table('qat_questions')->value('question_data'), true)['options'][0]['text_en'])->toBe('By photosynthesis')
         ->and(json_decode(DB::table('qat_questions')->value('question_data'), true)['content']['options'][1]['text_en'])->toBe('By breathing')
         ->and(Question::query()->first()->statement_en)->toBe('What do leaves do?')
@@ -475,7 +469,6 @@ test('QAT transfer copies one scope once and can assign it to another month', fu
     ])->assertOk();
     $this->actingAs($admin)->getJson(route('superadmin.qat-catalogue.questions.edit', $questionRoute))
         ->assertJsonPath('question.schema_key', 'subjective_grouped')
-        ->assertJsonPath('question.marks', 2.5)
         ->assertJsonPath('question.content.items.0.answer_en', 'Making food.');
     $this->get(route('superadmin.qat-catalogue.months.show', [
         'catalogue' => DB::table('qat_catalogues')->value('id'), 'month' => 4,
@@ -485,20 +478,12 @@ test('QAT transfer copies one scope once and can assign it to another month', fu
     expect(Question::query()->findOrFail($question->id)->question_type_id)->toBe($type->id)
         ->and(QuestionOption::query()->where('question_id', $question->id)->count())->toBe(2);
     $this->actingAs($admin)->putJson(route('superadmin.qat-catalogue.questions.update', [...$questionRoute, 'month' => 4]), [
-        ...$editPayload, 'is_past_qat_paper' => true, 'marks' => '3',
+        ...$editPayload, 'is_past_qat_paper' => true,
     ])->assertOk();
     foreach ([4, 6] as $month) {
         $this->getJson(route('superadmin.qat-catalogue.questions.edit', [...$questionRoute, 'month' => $month]))
-            ->assertOk()->assertJsonPath('question.is_past_qat_paper', true)
-            ->assertJsonPath('question.marks', $month === 4 ? 3 : 2.5);
+            ->assertOk()->assertJsonPath('question.is_past_qat_paper', true);
     }
-    $this->putJson(route('superadmin.qat-catalogue.questions.update', [...$questionRoute, 'month' => 4]), [
-        ...$editPayload, 'marks' => '',
-    ])->assertOk();
-    $this->getJson(route('superadmin.qat-catalogue.questions.edit', [...$questionRoute, 'month' => 4]))
-        ->assertOk()->assertJsonPath('question.marks', null);
-    $this->getJson(route('superadmin.qat-catalogue.questions.edit', $questionRoute))
-        ->assertOk()->assertJsonPath('question.marks', 2.5);
 });
 
 test('QAT catalogue requires subscription access', function () {

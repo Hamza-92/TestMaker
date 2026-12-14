@@ -382,13 +382,16 @@ export function QatReviewCard({
                                                                 )
                                                             }
                                                         />
-                                                        {row.count >
-                                                            row.available && (
-                                                            <span className="mt-1 block text-center text-[10px] text-amber-800 dark:text-amber-300">
-                                                                {row.available}{' '}
-                                                                available
-                                                            </span>
-                                                        )}
+                                                        {!row.fixedMarks &&
+                                                            row.count >
+                                                                row.available && (
+                                                                <span className="mt-1 block text-center text-[10px] text-amber-800 dark:text-amber-300">
+                                                                    {
+                                                                        row.available
+                                                                    }{' '}
+                                                                    available
+                                                                </span>
+                                                            )}
                                                     </td>
                                                     <td className="px-2 py-2.5">
                                                         <input
@@ -446,7 +449,9 @@ export function QatReviewCard({
                                                             }
                                                             step={0.01}
                                                             disabled={
-                                                                row.count === 0
+                                                                row.count ===
+                                                                    0 ||
+                                                                row.fixedMarks
                                                             }
                                                             value={
                                                                 row.marks || ''

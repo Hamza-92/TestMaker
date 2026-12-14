@@ -5,7 +5,6 @@ import type { FormEvent } from 'react';
 import { blockMarks } from '@/components/qat/marks';
 import type { QatMarksMode } from '@/components/qat/marks';
 import { Button, Card, Modal, PageHeader } from '@/components/tm';
-import { Switch } from '@/components/ui/switch';
 import {
     DeleteAction,
     FilterBar,
@@ -23,7 +22,7 @@ type Section = {
     question_type_id: number;
     quantity: number;
     required_questions?: number;
-    marks: number;
+    marks?: number;
     marks_mode?: QatMarksMode;
 };
 type Template = {
@@ -51,6 +50,7 @@ type QuestionType = {
     id: number;
     name: string;
     is_objective: boolean;
+    marks: number;
 };
 type FormData = {
     qat_subject_id: number;
@@ -83,7 +83,6 @@ export default function QatTemplates({
 }) {
     const [editing, setEditing] = useState<number | null>(null);
     const [open, setOpen] = useState(false);
-    const [useTotalMarks, setUseTotalMarks] = useState(false);
     const { data, setData, post, put, processing, errors, clearErrors } =
         useForm<FormData>(blank());
     const availableTypes = types.filter(
@@ -99,27 +98,13 @@ export default function QatTemplates({
         0,
     );
     const totalMarks = data.sections.reduce(
-        (sum, section) =>
-            sum +
-            blockMarks(
-                section.marks,
-                section.required_questions ?? section.quantity,
-                section.marks_mode,
-            ),
+        (sum, section) => sum + sectionMarks(section),
         0,
     );
 
     function start(item?: Template) {
         clearErrors();
         setEditing(item?.id ?? null);
-        setUseTotalMarks(
-            Boolean(
-                item?.sections.length &&
-                item.sections.every(
-                    (section) => section.marks_mode === 'total',
-                ),
-            ),
-        );
         setData(
             item
                 ? {
@@ -135,18 +120,15 @@ export default function QatTemplates({
         setOpen(true);
     }
 
-    function toggleTotalMarks(checked: boolean) {
-        setUseTotalMarks(checked);
-        setData(
-            'sections',
-            data.sections.map((section) => ({
-                ...section,
-                marks_mode: checked ? 'total' : 'per_question',
-                marks: 0,
-                required_questions: checked
-                    ? section.quantity
-                    : section.required_questions,
-            })),
+    function sectionMarks(section: Section) {
+        const marks =
+            availableTypes.find((type) => type.id === section.question_type_id)
+                ?.marks ?? 0;
+
+        return Number(
+            (marks * (section.required_questions ?? section.quantity)).toFixed(
+                2,
+            ),
         );
     }
 
@@ -168,7 +150,6 @@ export default function QatTemplates({
                 const next = { ...section, ...change };
 
                 if (
-                    next.marks_mode === 'total' ||
                     (next.required_questions ?? next.quantity) > next.quantity
                 ) {
                     next.required_questions = next.quantity;
@@ -266,7 +247,15 @@ export default function QatTemplates({
                                             (sum, row) =>
                                                 sum +
                                                 blockMarks(
-                                                    row.marks,
+                                                    row.marks ??
+                                                        types.find(
+                                                            (type) =>
+                                                                type.qat_subject_id ===
+                                                                    item.qat_subject_id &&
+                                                                type.id ===
+                                                                    row.question_type_id,
+                                                        )?.marks ??
+                                                        0,
                                                     row.required_questions ??
                                                         row.quantity,
                                                     row.marks_mode,
@@ -463,14 +452,6 @@ export default function QatTemplates({
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-3">
-                                <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-                                    <Switch
-                                        type="button"
-                                        checked={useTotalMarks}
-                                        onCheckedChange={toggleTotalMarks}
-                                    />
-                                    Total marks per block
-                                </label>
                                 <Button
                                     type="button"
                                     size="sm"
@@ -494,15 +475,6 @@ export default function QatTemplates({
                                                     question_type_id: next.id,
                                                     quantity: 1,
                                                     required_questions: 1,
-                                                    marks: next.is_objective
-                                                        ? 1
-                                                        : 2,
-                                                    ...(useTotalMarks
-                                                        ? {
-                                                              marks_mode:
-                                                                  'total',
-                                                          }
-                                                        : {}),
                                                 },
                                             ]);
                                         }
@@ -563,9 +535,6 @@ export default function QatTemplates({
                                         type="number"
                                         min={1}
                                         max={section.quantity}
-                                        disabled={
-                                            section.marks_mode === 'total'
-                                        }
                                         className={selectClass}
                                         value={
                                             section.required_questions ??
@@ -580,31 +549,12 @@ export default function QatTemplates({
                                         }
                                     />
                                 </label>
-                                <label className="text-xs text-slate-500">
-                                    {section.marks_mode === 'total'
-                                        ? 'Total marks'
-                                        : 'Marks per question'}
-                                    <input
-                                        type="number"
-                                        min={0.01}
-                                        max={
-                                            section.marks_mode === 'total'
-                                                ? 999999
-                                                : 20
-                                        }
-                                        step={0.01}
-                                        required
-                                        className={selectClass}
-                                        value={section.marks || ''}
-                                        onChange={(event) =>
-                                            updateSection(index, {
-                                                marks: Number(
-                                                    event.target.value,
-                                                ),
-                                            })
-                                        }
-                                    />
-                                </label>
+                                <div className="text-xs text-slate-500">
+                                    Section marks
+                                    <div className="py-2 text-sm font-semibold">
+                                        {sectionMarks(section)}
+                                    </div>
+                                </div>
                                 <div className="flex justify-end">
                                     <Button
                                         type="button"
@@ -652,15 +602,6 @@ export default function QatTemplates({
                         {!availableTypes.length && data.qat_subject_id > 0 && (
                             <p className="text-sm text-amber-700">
                                 This book has no active question types yet.
-                            </p>
-                        )}
-                        {data.sections.some(
-                            (section) => section.marks_mode === 'total',
-                        ) && (
-                            <p className="text-xs text-slate-500">
-                                Total for block uses the marks saved on each
-                                question. All questions in the block are
-                                required.
                             </p>
                         )}
                         {errors.sections && (

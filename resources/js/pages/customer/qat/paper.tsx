@@ -97,6 +97,7 @@ type PaperSection = {
     marks_mode?: 'total';
     hide_heading?: boolean;
     questions: PaperQuestion[];
+    or_sections?: PaperSection[];
 };
 
 type PaperSectionGroup = {
@@ -829,9 +830,14 @@ export default function QatPaper({
                 : [];
         }),
     );
-    const objectiveSections = orderedSections
-        .filter(({ objective }) => objective)
-        .map(({ section }) => section);
+    const objectiveSections = orderedSections.flatMap(
+        ({ section, objective }) => [
+            ...(objective ? [section] : []),
+            ...(section.or_sections ?? []).filter(
+                (alternative) => alternative.questions[0]?.is_objective,
+            ),
+        ],
+    );
     const subjectiveSections = orderedSections
         .filter(({ objective }) => !objective)
         .map(({ section }) => section);
@@ -1379,28 +1385,83 @@ export default function QatPaper({
                                             }
                                         >
                                             {group.sections.map((section) => (
-                                                <QatPaperType
+                                                <div
                                                     key={typeNumbers.get(
                                                         section,
                                                     )}
-                                                    section={section}
-                                                    typeNumber={
-                                                        typeNumbers.get(
-                                                            section,
-                                                        )!
-                                                    }
-                                                    objectiveNumbers={objectiveNumbersBySection.get(
-                                                        section,
+                                                    className="space-y-2"
+                                                >
+                                                    {!!section.or_sections
+                                                        ?.length && (
+                                                        <div className="break-after-avoid text-center text-xs font-semibold">
+                                                            {medium !==
+                                                                'Urdu' &&
+                                                                'Answer one set of questions.'}
+                                                            {medium ===
+                                                                'Both' && ' '}
+                                                            {medium !==
+                                                                'English' && (
+                                                                <span
+                                                                    lang="ur"
+                                                                    dir="rtl"
+                                                                >
+                                                                    سوالات کے
+                                                                    کسی ایک
+                                                                    مجموعے کے
+                                                                    جواب دیں۔
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     )}
-                                                    showAnswers={showAnswers}
-                                                    objectiveSettings={
-                                                        objectiveSettings
-                                                    }
-                                                    medium={medium}
-                                                    answerLineSettings={
-                                                        answerLineSettings
-                                                    }
-                                                />
+                                                    {[
+                                                        section,
+                                                        ...(section.or_sections ??
+                                                            []),
+                                                    ].map((choice, index) => (
+                                                        <Fragment key={index}>
+                                                            {index > 0 && (
+                                                                <div className="break-after-avoid text-center text-sm font-bold">
+                                                                    {medium !==
+                                                                        'Urdu' &&
+                                                                        'OR'}
+                                                                    {medium ===
+                                                                        'Both' &&
+                                                                        ' / '}
+                                                                    {medium !==
+                                                                        'English' && (
+                                                                        <span
+                                                                            lang="ur"
+                                                                            dir="rtl"
+                                                                        >
+                                                                            یا
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                            <QatPaperType
+                                                                section={choice}
+                                                                typeNumber={
+                                                                    typeNumbers.get(
+                                                                        section,
+                                                                    )!
+                                                                }
+                                                                objectiveNumbers={objectiveNumbersBySection.get(
+                                                                    choice,
+                                                                )}
+                                                                showAnswers={
+                                                                    showAnswers
+                                                                }
+                                                                objectiveSettings={
+                                                                    objectiveSettings
+                                                                }
+                                                                medium={medium}
+                                                                answerLineSettings={
+                                                                    answerLineSettings
+                                                                }
+                                                            />
+                                                        </Fragment>
+                                                    ))}
+                                                </div>
                                             ))}
                                         </div>
                                     </section>

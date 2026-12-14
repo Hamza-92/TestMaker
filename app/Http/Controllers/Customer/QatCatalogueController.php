@@ -157,15 +157,20 @@ class QatCatalogueController extends Controller
             ->pluck('question_type_rules', 'id');
         $templates = DB::table('qat_paper_templates')->whereIn('qat_subject_id', $subjects->pluck('id'))
             ->where('status', true)->orderBy('name')
-            ->get(['id', 'qat_subject_id', 'name', 'category', 'minutes', 'sections'])
-            ->map(function ($template) use ($typeRules, $mode) {
-                $rules = new QatQuestionTypeRules($typeRules->get($template->qat_subject_id));
-                $sections = $rules->templateSections(json_decode($template->sections, true) ?: [], $mode === 'auto');
-                $template->sections = $rules->visibleTemplateSections($sections, $mode === 'auto');
-                $template->has_hidden_types = count($template->sections) !== count($sections);
+            ->get(['id', 'qat_subject_id', 'name', 'category', 'minutes', 'sections']);
+        $templates->each(fn ($template) => $template->sections = json_decode($template->sections, true) ?: []);
+        $objective = DB::table('question_types')->whereIn('id', $templates->pluck('sections')->collapse()->pluck('question_type_id')->unique())
+            ->pluck('is_objective', 'id');
+        $templates = $templates->map(function ($template) use ($typeRules, $mode, $objective) {
+            $rules = new QatQuestionTypeRules($typeRules->get($template->qat_subject_id));
+            $sections = $rules->resolveTemplateMarks($template->sections, $objective);
+            $automatic = $mode === 'auto' || isset($sections[0]['marks_type_id']);
+            $sections = $rules->templateSections($sections, $automatic);
+            $template->sections = $rules->visibleTemplateSections($sections, $automatic);
+            $template->has_hidden_types = count($template->sections) !== count($sections);
 
-                return $template;
-            })->filter(fn ($template) => $template->sections !== [])->values();
+            return $template;
+        })->filter(fn ($template) => $template->sections !== [])->values();
         $sectionTypeIds = $templates->pluck('sections')->collapse()->pluck('question_type_id')
             ->merge(array_column($initialSelections['sections'] ?? [], 'question_type_id'))
             ->unique()->values();

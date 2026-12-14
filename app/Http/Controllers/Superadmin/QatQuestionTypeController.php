@@ -23,6 +23,7 @@ class QatQuestionTypeController extends Controller
         return Inertia::render('superadmin/qat-question-types', [
             ...$props,
             'hiddenTypeIds' => array_values(array_intersect($rules->hiddenTypeIds, $props['types']->pluck('id')->all())),
+            'typeMarks' => (object) $rules->typeMarks,
             'orGroups' => $rules->groups,
         ]);
     }
@@ -131,6 +132,8 @@ class QatQuestionTypeController extends Controller
         $data = $request->validate([
             'hidden_type_ids' => ['present', 'array'],
             'hidden_type_ids.*' => ['required', 'integer', 'distinct'],
+            'type_marks' => ['sometimes', 'array'],
+            'type_marks.*' => ['required', 'numeric', 'decimal:0,2', 'between:0.01,20'],
             ...QatQuestionTypeRules::PAIR_RULES,
             'random_or_groups' => ['sometimes', 'array', 'list'],
             'random_or_groups.*' => ['array:type_ids'],
@@ -144,6 +147,12 @@ class QatQuestionTypeController extends Controller
             throw ValidationException::withMessages(['hidden_type_ids' => 'Some question types are no longer available for this subject.']);
         }
         $changes = ['hidden_type_ids' => $hidden];
+        if (isset($data['type_marks'])) {
+            if (array_diff(array_keys($data['type_marks']), $typeIds) !== []) {
+                throw ValidationException::withMessages(['type_marks' => 'Choose question types from this QAT subject.']);
+            }
+            $changes['type_marks'] = array_map('floatval', $data['type_marks']);
+        }
         if (array_key_exists('or_pairs', $data) || array_key_exists('random_or_groups', $data)) {
             $pairs = (new QatQuestionTypeRules(null))->validatePairs($data['or_pairs'] ?? [], $typeIds, requireConfigured: false);
             $groups = [

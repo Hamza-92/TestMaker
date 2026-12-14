@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Superadmin;
 
 use App\Http\Controllers\Controller;
-use App\Support\Qat\QatTotalMarks;
+use App\Support\Qat\QatQuestionTypeRules;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,6 +51,12 @@ class QatPaperTemplateController extends Controller
             ->where('question.status', true)->where('chapter.status', true)->where('type.status', true)
             ->select('chapter.qat_subject_id', 'type.id', 'type.name', 'type.is_objective')
             ->distinct()->orderBy('type.is_objective', 'desc')->orderBy('type.name')->get();
+        $rules = DB::table('qat_subjects')->whereIn('id', $subjects->pluck('id'))->pluck('question_type_rules', 'id')
+            ->map(fn ($json) => new QatQuestionTypeRules($json));
+        $types->each(fn ($type) => $type->marks = $rules[$type->qat_subject_id]->marks((int) $type->id, (bool) $type->is_objective));
+        $objective = $types->pluck('is_objective', 'id');
+        $templates->getCollection()->each(fn ($template) => $template->sections = $rules[$template->qat_subject_id]
+            ->resolveTemplateMarks($template->sections, $objective));
 
         return Inertia::render('superadmin/qat-templates', [
             'templates' => $templates,
@@ -106,11 +112,9 @@ class QatPaperTemplateController extends Controller
             'sections.*.question_type_id' => ['required', 'integer'],
             'sections.*.quantity' => ['required', 'integer', 'between:1,100'],
             'sections.*.required_questions' => ['sometimes', 'required', 'integer', 'between:1,100'],
-            ...QatTotalMarks::SECTION_RULES,
         ]);
         foreach ($data['sections'] as $index => &$section) {
             $section['required_questions'] ??= $section['quantity'];
-            QatTotalMarks::validate($section, $index);
             if ($section['required_questions'] > $section['quantity']) {
                 throw ValidationException::withMessages([
                     "sections.$index.required_questions" => 'Required questions cannot exceed total questions.',

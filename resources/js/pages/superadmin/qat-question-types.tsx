@@ -1,5 +1,5 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { Button, Card, PageHeader } from '@/components/tm';
+import { Button, Card, Input, PageHeader } from '@/components/tm';
 import { Switch } from '@/components/ui/switch';
 import { HeadingScopePicker } from './qat-catalogue/heading-scope';
 import type { HeadingScope } from './qat-catalogue/heading-scope';
@@ -13,13 +13,21 @@ function TypeVisibility({
     subject,
     types,
     hiddenTypeIds,
+    typeMarks,
 }: {
     subject: number;
     types: QuestionType[];
     hiddenTypeIds: number[];
+    typeMarks: Record<number, number>;
 }) {
     const { data, setData, put, processing, isDirty, errors } = useForm({
         hidden_type_ids: hiddenTypeIds,
+        type_marks: Object.fromEntries(
+            types.map((type) => [
+                type.id,
+                String(typeMarks[type.id] ?? (type.is_objective ? 1 : 2)),
+            ]),
+        ),
     });
 
     return (
@@ -32,7 +40,7 @@ function TypeVisibility({
             <Card padding="none">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 md:px-5">
                     <h2 className="text-sm font-semibold">
-                        Question type visibility
+                        Question type settings
                     </h2>
                     <Button
                         type="submit"
@@ -40,7 +48,7 @@ function TypeVisibility({
                         size="sm"
                         disabled={processing || !isDirty}
                     >
-                        {processing ? 'Saving…' : 'Save visibility'}
+                        {processing ? 'Saving…' : 'Save settings'}
                     </Button>
                 </div>
                 {Object.values(errors).map((error) => (
@@ -61,6 +69,9 @@ function TypeVisibility({
                                 </th>
                                 <th scope="col" className={thClass}>
                                     Show to customers
+                                </th>
+                                <th scope="col" className={thClass}>
+                                    Marks per question
                                 </th>
                             </tr>
                         </thead>
@@ -98,6 +109,24 @@ function TypeVisibility({
                                             }
                                         />
                                     </td>
+                                    <td className={tdClass}>
+                                        <Input
+                                            type="number"
+                                            min={0.01}
+                                            max={20}
+                                            step={0.01}
+                                            required
+                                            className="w-24"
+                                            aria-label={`Marks per question for ${name}`}
+                                            value={data.type_marks[id]}
+                                            onChange={(event) =>
+                                                setData('type_marks', {
+                                                    ...data.type_marks,
+                                                    [id]: event.target.value,
+                                                })
+                                            }
+                                        />
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>
@@ -115,10 +144,12 @@ export default function QatQuestionTypes({
     scope,
     types,
     hiddenTypeIds,
+    typeMarks,
     orGroups,
 }: HeadingScope & {
     types: QuestionType[];
     hiddenTypeIds: number[];
+    typeMarks: Record<number, number>;
     orGroups: OrGroup[];
 }) {
     return (
@@ -158,6 +189,7 @@ export default function QatQuestionTypes({
                             subject={scope.subject_id}
                             types={types}
                             hiddenTypeIds={hiddenTypeIds}
+                            typeMarks={typeMarks}
                         />
                     )}
                 </>

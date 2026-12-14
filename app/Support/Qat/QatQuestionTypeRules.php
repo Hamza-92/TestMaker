@@ -40,6 +40,8 @@ final class QatQuestionTypeRules
 
     public readonly array $answerLines;
 
+    public readonly array $typeMarks;
+
     private array $partners = [];
 
     public function __construct(?string $json)
@@ -47,6 +49,7 @@ final class QatQuestionTypeRules
         $rules = json_decode($json ?? '', true) ?: [];
         $this->hiddenTypeIds = $rules['hidden_type_ids'] ?? [];
         $this->typeOrder = $rules['type_order'] ?? [];
+        $this->typeMarks = $rules['type_marks'] ?? [];
         $answerLines = $rules['answer_lines'] ?? [];
         $this->answerLines = [
             'default_line_spacing' => isset($answerLines['line_spacing'])
@@ -102,6 +105,25 @@ final class QatQuestionTypeRules
     public function partner(int $type): ?int
     {
         return $this->partners[$type] ?? null;
+    }
+
+    public function marks(int $type, bool $objective = false): float
+    {
+        return (float) ($this->typeMarks[$type] ?? ($objective ? 1 : 2));
+    }
+
+    public function resolveTemplateMarks(array $sections, Collection $types): array
+    {
+        return array_map(function (array $section) use ($types): array {
+            $type = (int) $section['question_type_id'];
+            if (isset($section['marks']) && $this->typeMarks === []) {
+                return $section;
+            }
+
+            unset($section['marks_mode']);
+
+            return [...$section, 'marks' => $this->marks($type, (bool) $types->get($type)), 'marks_type_id' => $type];
+        }, $sections);
     }
 
     public function orderBlocks(Collection $types, array $defaultRanks): array
