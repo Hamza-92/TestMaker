@@ -6,7 +6,9 @@ use App\Models\TrialSetting;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -98,4 +100,50 @@ it('prevents creation or conversion into an account type outside the granted sco
         'account_type' => 'paid',
     ])->assertForbidden();
     expect(User::where('email', 'paid-outside-scope@example.test')->exists())->toBeFalse();
+});
+
+it('accepts square logos when adding or editing a customer and preserves the current logo after validation fails', function () {
+    $disk = Storage::fake('public');
+    $this->staff->syncPermissions(['customers.trial.view', 'customers.create', 'customers.edit']);
+    $this->actingAs($this->staff);
+    $form = [
+        'name' => 'New Customer',
+        'email' => 'customer-logo@example.test',
+        'phone' => '03000000000',
+        'password' => 'secret123',
+        'password_confirmation' => 'secret123',
+        'status' => 'active',
+        'account_type' => 'trial',
+    ];
+
+    $this->post(route('superadmin.customers.store'), [
+        ...$form,
+        'logo' => UploadedFile::fake()->image('wide.png', 600, 300),
+    ])->assertSessionHasErrors('logo');
+    expect(User::where('email', $form['email'])->exists())->toBeFalse();
+
+    $this->post(route('superadmin.customers.store'), [
+        ...$form,
+        'logo' => UploadedFile::fake()->image('school-logo.png', 512, 512),
+    ])->assertRedirect(route('superadmin.customers.trial'));
+    $customer = User::where('email', $form['email'])->sole();
+    $originalLogo = $customer->logo;
+    $disk->assertExists($originalLogo);
+
+    $this->post(route('superadmin.customers.update', $customer), [
+        ...$form,
+        '_method' => 'put',
+        'logo' => UploadedFile::fake()->image('nearly-square.png', 512, 511),
+    ])->assertSessionHasErrors('logo');
+    expect($customer->fresh()->logo)->toBe($originalLogo);
+    $disk->assertExists($originalLogo);
+
+    $this->post(route('superadmin.customers.update', $customer), [
+        ...$form,
+        '_method' => 'put',
+        'logo' => UploadedFile::fake()->image('new-school-logo.png', 512, 512),
+    ])->assertSessionHasNoErrors()->assertRedirect();
+    expect($customer->fresh()->logo)->not->toBe($originalLogo);
+    $disk->assertExists($customer->fresh()->logo);
+    $disk->assertMissing($originalLogo);
 });

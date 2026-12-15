@@ -1,7 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import {
     ArrowLeftIcon,
-    ImageIcon,
     MailIcon,
     MapPinIcon,
     PhoneIcon,
@@ -9,12 +8,12 @@ import {
     SchoolIcon,
     UserIcon,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
+import { CustomerLogoField } from './customer-logo-field';
 
 interface Customer {
     id: number;
@@ -138,10 +137,7 @@ export default function EditCustomer({
     allowedAccountTypes: ('trial' | 'paid')[];
     qatTrialPaperLimit: number;
 }) {
-    const [logoPreview, setLogoPreview] = useState<string | null>(customer.logo ? `/storage/${customer.logo}` : null);
-    const logoRef = useRef<HTMLInputElement>(null);
-
-    const { data, setData, post, processing, errors } = useForm<FormData>({
+    const { data, setData, post, processing, errors, clearErrors } = useForm<FormData>({
         _method:         'put',
         name:            customer.name,
         email:           customer.email,
@@ -161,23 +157,10 @@ export default function EditCustomer({
     const completionPercent = Math.round(
         [
             data.name, data.email, data.phone,
-            data.school_name, logoPreview,
+            data.school_name, data.logo || (!data.remove_logo && customer.logo),
             data.address, data.city, data.province,
         ].filter(Boolean).length / 8 * 100,
     );
-
-    const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0] ?? null;
-        setData('logo', file);
-        setData('remove_logo', false);
-        setLogoPreview(file ? URL.createObjectURL(file) : customer.logo ? `/storage/${customer.logo}` : null);
-    };
-
-    const handleRemoveLogo = () => {
-        setLogoPreview(null);
-        setData('logo', null);
-        setData('remove_logo', true);
-    };
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -313,43 +296,22 @@ export default function EditCustomer({
                         />
                         <Separator />
 
-                        {/* Logo */}
-                        <div className="space-y-1.5">
-                            <Label>School Logo</Label>
-                            <div className="flex items-center gap-3">
-                                <div
-                                    onClick={() => logoRef.current?.click()}
-                                    className="border-input bg-muted/30 hover:bg-muted/60 flex size-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl border-2 border-dashed transition-colors"
-                                >
-                                    {logoPreview ? (
-                                        <img src={logoPreview} alt="Logo" className="size-full object-cover" />
-                                    ) : (
-                                        <ImageIcon className="text-muted-foreground size-5" />
-                                    )}
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => logoRef.current?.click()}
-                                        className="border-input hover:bg-accent flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors"
-                                    >
-                                        {logoPreview ? 'Change' : 'Upload'}
-                                    </button>
-                                    {logoPreview && (
-                                        <button
-                                            type="button"
-                                            onClick={handleRemoveLogo}
-                                            className="text-destructive text-xs hover:underline"
-                                        >
-                                            Remove
-                                        </button>
-                                    )}
-                                    <p className="text-muted-foreground text-xs">PNG, JPG · max 2MB</p>
-                                </div>
-                            </div>
-                            {errors.logo && <p className="text-destructive text-xs">{errors.logo as string}</p>}
-                            <input ref={logoRef} type="file" accept="image/png,image/jpeg" className="hidden" onChange={handleLogoChange} />
-                        </div>
+                        <CustomerLogoField
+                            currentLogoUrl={
+                                customer.logo && !data.remove_logo
+                                    ? `/storage/${customer.logo}`
+                                    : null
+                            }
+                            error={errors.logo}
+                            onChange={(logo) => {
+                                setData((form) => ({
+                                    ...form,
+                                    logo,
+                                    remove_logo: logo === null,
+                                }));
+                                clearErrors('logo');
+                            }}
+                        />
 
                         {/* Address | City | Province | Show Address */}
                         <FieldGroup cols={4}>
