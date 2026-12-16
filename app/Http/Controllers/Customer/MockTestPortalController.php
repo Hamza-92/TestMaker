@@ -104,7 +104,7 @@ class MockTestPortalController extends Controller
                         });
                 }
 
-                $props['students'] = $filtered->select('id', 'class_id', 'name', 'username', 'section', 'roll_number', 'is_active')
+                $props['students'] = $filtered->select('id', 'class_id', 'name', 'username', 'section', 'roll_number', 'is_active', 'parent_whatsapp')
                     ->with('schoolClass:id,name')->orderBy('name')->orderBy('id')
                     ->paginate(24, pageName: 'students_page')->withQueryString();
             }

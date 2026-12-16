@@ -282,6 +282,9 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
                 Route::post('import', [MockTestStudentController::class, 'import'])->name('import');
                 Route::post('/', [MockTestStudentController::class, 'store'])->name('store');
                 Route::put('{student}', [MockTestStudentController::class, 'update'])->whereNumber('student')->name('update');
+                Route::delete('{student}', [MockTestStudentController::class, 'destroy'])->whereNumber('student')->name('destroy');
+                Route::post('{student}/share-login', [MockTestStudentController::class, 'shareLogin'])
+                    ->whereNumber('student')->middleware('throttle:15,1,student-share')->name('share-login');
                 Route::put('{student}/status', [MockTestStudentController::class, 'status'])->whereNumber('student')->name('status');
                 Route::put('{student}/password', [MockTestStudentController::class, 'resetPassword'])->whereNumber('student')->name('password.update');
             });

@@ -15,7 +15,7 @@ use ZipArchive;
 
 class StudentSpreadsheet
 {
-    private const HEADERS = ['Student name', 'Roll number', 'Password'];
+    private const HEADERS = ['Student name', 'Roll number', 'Password', 'Parent WhatsApp (optional)'];
 
     private const LIMIT = 50;
 
@@ -26,19 +26,19 @@ class StudentSpreadsheet
         $sheet->fromArray(self::HEADERS);
         $sheet->freezePane('A2');
         $sheet->getRowDimension(1)->setRowHeight(25);
-        $sheet->getStyle('A1:C1')->applyFromArray([
+        $sheet->getStyle('A1:D1')->applyFromArray([
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1246C9']],
             'alignment' => ['vertical' => 'center'],
         ]);
-        foreach (['A' => 36, 'B' => 20, 'C' => 25] as $column => $width) {
+        foreach (['A' => 36, 'B' => 20, 'C' => 25, 'D' => 34] as $column => $width) {
             $sheet->getColumnDimension($column)->setWidth($width);
         }
-        $sheet->getStyle('A2:C'.(self::LIMIT + 1))->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+        $sheet->getStyle('A2:D'.(self::LIMIT + 1))->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
         (new Writer($book))->save('php://output');
     }
 
-    /** @return array<int, array{name: string, roll_number: string, password: string}> */
+    /** @return array<int, array{name: string, roll_number: string, password: string, parent_whatsapp: ?string}> */
     public function read(UploadedFile $file): array
     {
         try {
@@ -46,8 +46,8 @@ class StudentSpreadsheet
             $this->checkArchive($path);
             $reader = (new Reader)->setReadDataOnly(true)->setReadEmptyCells(false);
             $sheets = $reader->listWorksheetInfo($path);
-            if (count($sheets) !== 1 || $sheets[0]['totalColumns'] > 3) {
-                $this->invalid('Use the downloaded template with one sheet and three columns.');
+            if (count($sheets) !== 1 || $sheets[0]['totalColumns'] > count(self::HEADERS)) {
+                $this->invalid('Use the downloaded template with one sheet.');
             }
             if ($sheets[0]['totalRows'] > self::LIMIT + 1) {
                 $this->invalid('Use the first '.self::LIMIT.' rows below the header. Split larger classes into separate files.');
@@ -56,23 +56,28 @@ class StudentSpreadsheet
             $book = $reader->load($path);
             $sheet = $book->getSheet(0);
             $last = $sheet->getHighestDataRow();
-            if ($last > self::LIMIT + 1 || ! in_array($sheet->getHighestDataColumn(), ['A', 'B', 'C'], true)
-                || $sheet->rangeToArray('A1:C1', null, false, false)[0] !== self::HEADERS) {
+            $lastColumn = $sheet->getHighestDataColumn();
+            $headers = $lastColumn === 'C' ? array_slice(self::HEADERS, 0, 3) : self::HEADERS;
+            if ($last > self::LIMIT + 1 || ! in_array($lastColumn, ['C', 'D'], true)
+                || $sheet->rangeToArray('A1:'.$lastColumn.'1', null, false, false)[0] !== $headers) {
                 $this->invalid('Keep the original template headers and fill in only the rows below them.');
             }
             $rows = [];
             for ($line = 2; $line <= $last; $line++) {
                 $values = [];
-                foreach (['A', 'B', 'C'] as $column) {
+                foreach (['A', 'B', 'C', 'D'] as $column) {
                     $cell = $sheet->getCell($column.$line);
                     if (in_array($cell->getDataType(), [DataType::TYPE_FORMULA, DataType::TYPE_ERROR, DataType::TYPE_BOOL], true)) {
                         $this->invalid("Row {$line} — Enter plain text or numbers in column {$column}.");
                     }
                     $values[] = (string) $cell->getValue();
                 }
-                [$name, $roll, $password] = $values;
-                if (trim($name.$roll.$password) !== '') {
-                    $rows[$line] = ['name' => trim($name), 'roll_number' => trim($roll), 'password' => $password];
+                [$name, $roll, $password, $phone] = $values;
+                if (trim($name.$roll.$password.$phone) !== '') {
+                    $rows[$line] = [
+                        'name' => trim($name), 'roll_number' => trim($roll), 'password' => $password,
+                        'parent_whatsapp' => trim($phone) === '' ? null : trim($phone),
+                    ];
                 }
             }
             if (! $rows) {

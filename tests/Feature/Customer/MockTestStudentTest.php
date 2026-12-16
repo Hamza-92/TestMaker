@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx as ExcelReader;
@@ -67,7 +68,7 @@ it('imports the school template with generated logins and preserves leading zero
     expect($book->getActiveSheet()->getStyle('C2')->getNumberFormat()->getFormatCode())->toBe('@');
 
     $this->post($this->roster.'/import?portal=school', [
-        'file' => schoolRosterFile([['Sara Ali', '007', '012345'], [], ['Sara Ali', '008', 987654]], $book),
+        'file' => schoolRosterFile([['Sara Ali', '007', '012345', '03001234567'], [], ['Sara Ali', '008', 987654]], $book),
         'class_id' => $this->grade->id, 'section' => 'a', 'owner_id' => studentPortalOwner()->id,
     ])->assertSessionHasNoErrors()->assertRedirect('/mock-tests/portal/school?class_id='.$this->grade->id.'&section=A');
 
@@ -78,6 +79,10 @@ it('imports the school template with generated logins and preserves leading zero
         ->and($students[0]->username)->toMatch('/^saraali\d{3}$/')
         ->and(Hash::check('012345', $students[0]->password))->toBeTrue()
         ->and(Hash::check('987654', $students[1]->password))->toBeTrue();
+    $this->postJson($this->roster.'/'.$students[0]->id.'/share-login')
+        ->assertOk()->assertJsonPath('phone', '923001234567')->assertJsonPath('password', '012345');
+    $this->postJson($this->roster.'/'.$students[1]->id.'/share-login')
+        ->assertOk()->assertJsonPath('phone', null)->assertJsonPath('password', '987654');
 });
 
 it('reports spreadsheet row errors without saving partial batches or exposing passwords', function () {
@@ -198,6 +203,88 @@ it('limits password changes to the owning portal and teacher class access', func
     $teacher->update(['teacher_permissions' => [TeacherPermission::ManageMockTestStudents->value]]);
     $this->put($passwordUrl, $reset)->assertRedirect('/mock-tests/portal/school');
     expect(Hash::check($reset['password'], $student->fresh()->password))->toBeTrue();
+});
+
+it('shares current credentials without changing them and keeps both password fields out of the roster', function () {
+    $data = $this->profile + ['section' => 'A', 'roll_number' => '07'];
+    $this->actingAs(studentPortalOwner())->post($this->roster, $data + ['parent_whatsapp' => 'invalid'])
+        ->assertSessionHasErrors('parent_whatsapp');
+    $this->post($this->roster, $data + ['parent_whatsapp' => '0300 1234567'])->assertSessionHasNoErrors();
+    $student = MockTestStudent::sole();
+    $url = "$this->roster/{$student->id}/share-login?portal=school";
+    expect($student->encrypted_password)->not->toBe('012345')
+        ->and(Crypt::decryptString($student->encrypted_password))->toBe('012345')
+        ->and($student->toArray())->not->toHaveKeys(['password', 'encrypted_password']);
+    $this->get('/mock-tests/portal/school')->assertInertia(fn (Assert $page) => $page
+        ->where('students.data.0.parent_whatsapp', '0300 1234567')
+        ->missing('students.data.0.password')->missing('students.data.0.encrypted_password'));
+    $this->postJson($url, ['password' => '987654', 'parent_whatsapp' => '03008887777'])
+        ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+        ->assertExactJson(['username' => $student->username, 'password' => '012345', 'phone' => '923001234567']);
+    expect($student->fresh()->getAttributes())->toBe($student->getAttributes());
+
+    $this->put("$this->roster/{$student->id}", array_replace($data, ['password' => 'ignorethis', 'parent_whatsapp' => '+44 7123 456789']))
+        ->assertSessionHasNoErrors();
+    $this->postJson($url)->assertJsonPath('phone', '447123456789')->assertJsonPath('password', '012345');
+    expect($student->fresh()->password)->toBe($student->password)
+        ->and($student->fresh()->encrypted_password)->toBe($student->encrypted_password);
+    $this->put("$this->roster/{$student->id}/password", ['password' => 'new&+123'])->assertSessionHasNoErrors();
+    $this->postJson($url)->assertJsonPath('password', 'new&+123');
+    expect(Hash::check('new&+123', $student->fresh()->password))->toBeTrue();
+    $student->update(['is_active' => false]);
+    $this->postJson($url)->assertNotFound();
+    $this->delete("$this->roster/{$student->id}?portal=school")->assertRedirect('/mock-tests/portal/school');
+    $this->assertModelMissing($student);
+});
+
+it('keeps legacy and unreadable logins unchanged and never shares a stale password', function () {
+    $this->actingAs(studentPortalOwner(true))->post($this->roster, $this->profile);
+    $student = MockTestStudent::sole();
+    $url = "$this->roster/{$student->id}/share-login";
+    foreach ([null, 'broken', Crypt::encryptString('stale-password')] as $saved) {
+        $student->update(['encrypted_password' => $saved]);
+        $this->postJson($url)->assertStatus(409)->assertJsonMissingPath('password')->assertDontSee('stale-password');
+        expect($student->fresh()->password)->toBe($student->password);
+    }
+    $this->put("$this->roster/{$student->id}/password", ['password' => '012345'])->assertSessionHasNoErrors();
+    $this->postJson($url)->assertOk()->assertJsonPath('password', '012345');
+});
+
+it('scopes login sharing and deletion to authorized roster managers, portals and classes', function () {
+    $owner = studentPortalOwner();
+    $this->actingAs($owner)->post($this->roster, $this->profile + ['section' => 'A', 'roll_number' => '07']);
+    $student = MockTestStudent::sole();
+    $url = "$this->roster/{$student->id}";
+    $this->postJson($url.'/share-login?portal=parent')->assertForbidden();
+    $this->delete($url.'?portal=parent')->assertForbidden();
+    $this->actingAs(studentPortalOwner())->postJson($url.'/share-login')->assertNotFound();
+    $this->delete($url)->assertNotFound();
+    $teacher = User::factory()->create([
+        'user_type' => UserType::Teacher, 'school_id' => $owner->id, 'access_scope' => [],
+        'teacher_permissions' => [TeacherPermission::ManageMockTestStudents->value],
+    ]);
+    $this->actingAs($teacher)->postJson($url.'/share-login')->assertNotFound();
+    $this->delete($url)->assertNotFound();
+    $teacher->update(['access_scope' => null, 'teacher_permissions' => [TeacherPermission::UseMockTests->value]]);
+    $this->postJson($url.'/share-login')->assertForbidden();
+    $this->delete($url)->assertForbidden();
+    $this->assertModelExists($student);
+    $teacher->update(['teacher_permissions' => [TeacherPermission::ManageMockTestStudents->value]]);
+    $this->postJson($url.'/share-login')->assertOk()->assertJsonPath('password', '012345');
+    $this->delete($url)->assertRedirect('/mock-tests/portal/school');
+    $this->assertModelMissing($student);
+});
+
+it('revokes student access after the parent deletes the login', function () {
+    $this->actingAs(studentPortalOwner(true))->post($this->roster, $this->profile);
+    $student = MockTestStudent::sole();
+    $credentials = ['username' => $student->username, 'password' => '012345'];
+    $this->postJson("$this->roster/{$student->id}/share-login?portal=parent")->assertExactJson($credentials + ['phone' => null]);
+    $this->post('/student/login', $credentials)->assertRedirect('/student/tests');
+    $this->delete("$this->roster/{$student->id}?portal=parent")->assertRedirect('/mock-tests/portal/parent');
+    Auth::forgetGuards();
+    $this->get('/student/tests')->assertRedirect('/student/login');
+    $this->post('/student/login', $credentials)->assertSessionHasErrors('username');
 });
 
 it('signs students in with a separate guard and revokes the student session on password change', function () {

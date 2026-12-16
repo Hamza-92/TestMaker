@@ -8,9 +8,12 @@ use App\Models\SchoolClass;
 use App\Support\AppUserAccess;
 use App\Support\MockTests\MockTestPortals;
 use App\Support\MockTests\StudentSpreadsheet;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -46,6 +49,11 @@ class MockTestStudentController extends Controller
     {
         return [
             'name' => ['required', 'string', 'max:255'],
+            'parent_whatsapp' => ['bail', 'nullable', 'string', 'max:32', function (string $attribute, string $value, $fail): void {
+                if (! preg_match('/^\+?[0-9() -]+$/D', $value) || ! preg_match('/^[1-9]\d{6,14}$/D', $this->whatsappNumber($value))) {
+                    $fail('Enter a valid WhatsApp number, including the country code for international numbers.');
+                }
+            }],
             ...($creating ? ['password' => $this->passwordRules()] : []),
             'roll_number' => [$parent ? 'exclude' : 'required', 'string', 'max:40'],
         ];
@@ -66,8 +74,7 @@ class MockTestStudentController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $portal = $this->portals->resolve();
-        $data = $this->profile($request, $portal, true);
-        $data['password'] = Hash::make($data['password']);
+        $data = $this->protectPassword($this->profile($request, $portal, true));
         $username = $this->createLogin($request->user()->schoolOwner()->id, $portal, $data);
 
         return $this->saved($portal, "Student login created as {$username}.");
@@ -109,7 +116,7 @@ class MockTestStudentController extends Controller
 
         // Finish expensive hashing before holding any database locks.
         foreach ($rows as $line => $row) {
-            $rows[$line]['password'] = Hash::make($row['password']);
+            $rows[$line] = $this->protectPassword($row);
         }
         $ownerId = $request->user()->schoolOwner()->id;
         DB::transaction(function () use ($ownerId, $rows, $placement) {
@@ -179,6 +186,60 @@ class MockTestStudentController extends Controller
         return $this->saved($portal, 'Profile updated.');
     }
 
+    public function destroy(int $student): RedirectResponse
+    {
+        $portal = $this->portals->resolve();
+        $this->portals->students($portal)->findOrFail($student)->delete();
+
+        return $this->saved($portal, 'Student profile and login deleted.');
+    }
+
+    private function whatsappNumber(string $value): string
+    {
+        $number = preg_replace('/\D/', '', $value);
+        if (str_starts_with($number, '00')) {
+            return substr($number, 2);
+        }
+        if (! str_starts_with($value, '+') && preg_match('/^0?3\d{9}$/D', $number)) {
+            return '92'.ltrim($number, '0');
+        }
+
+        return $number;
+    }
+
+    private function protectPassword(#[\SensitiveParameter] array $data): array
+    {
+        $data['encrypted_password'] = Crypt::encryptString($data['password']);
+        $data['password'] = Hash::make($data['password']);
+
+        return $data;
+    }
+
+    public function shareLogin(int $student): JsonResponse
+    {
+        $portal = $this->portals->resolve();
+        $record = $this->portals->students($portal)->where('is_active', true)->findOrFail($student);
+        $headers = ['Cache-Control' => 'private, no-store'];
+        if (! $record->encrypted_password) {
+            return response()->json(['message' => 'This older login has no saved password to share. It will keep working. Use Change password to enable sharing.'], 409, $headers);
+        }
+        try {
+            $password = Crypt::decryptString($record->encrypted_password);
+        } catch (DecryptException) {
+            $password = null;
+        }
+        // An older release may have updated only the hash during a deployment.
+        if ($password === null || ! Hash::check($password, $record->password)) {
+            return response()->json(['message' => 'The saved password could not be verified. No login details were shared.'], 409, $headers);
+        }
+
+        return response()->json([
+            'username' => $record->username,
+            'password' => $password,
+            'phone' => $record->parent_whatsapp ? $this->whatsappNumber($record->parent_whatsapp) : null,
+        ], 200, $headers);
+    }
+
     public function status(Request $request, int $student): RedirectResponse
     {
         $portal = $this->portals->resolve();
@@ -193,7 +254,7 @@ class MockTestStudentController extends Controller
         $portal = $this->portals->resolve();
         $record = $this->portals->students($portal)->findOrFail($student);
         $data = $request->validate(['password' => $this->passwordRules()]);
-        $record->update(['password' => Hash::make($data['password'])]);
+        $record->update($this->protectPassword($data));
 
         return $this->saved($portal, 'Student password updated.');
     }

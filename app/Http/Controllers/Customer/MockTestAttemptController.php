@@ -157,6 +157,13 @@ class MockTestAttemptController extends Controller
         ];
 
         if ($attempt->submitted_at !== null) {
+            $portal = $attempt->context['portal'] ?? $this->portals->primary();
+            $childId = $attempt->context['student_id'] ?? null;
+            // A saved result can outlive its student login.
+            if ($childId && ! $this->portals->students($portal)->whereKey($childId)->exists()) {
+                $childId = null;
+            }
+
             return Inertia::render('customer/mock-tests/complete', [
                 'attempt' => $details + [
                     'school_name' => $attempt->school_name,
@@ -169,8 +176,8 @@ class MockTestAttemptController extends Controller
                 'review' => $this->answerReview($attempt),
                 'can_start_mock_tests' => $canStartMockTests,
                 'portal_url' => route('customer.mock-tests.portal.show', [
-                    'portal' => $attempt->context['portal'] ?? $this->portals->primary(),
-                    'child' => $attempt->context['student_id'] ?? null,
+                    'portal' => $portal,
+                    'child' => $childId,
                     'tab' => 'results',
                 ], false),
             ]);

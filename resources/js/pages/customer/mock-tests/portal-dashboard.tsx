@@ -12,9 +12,11 @@ import {
     FileUpIcon,
     GraduationCapIcon,
     KeyRoundIcon,
+    MessageCircleIcon,
     PencilIcon,
     PlusIcon,
     SearchIcon,
+    Trash2Icon,
     UserPlusIcon,
     UsersRoundIcon,
     UserRoundCheckIcon,
@@ -29,6 +31,7 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -59,7 +62,10 @@ interface Attempt {
 type Tab = 'students' | 'tests' | 'pending' | 'results';
 type Editor =
     | { action: 'add' }
-    | { action: 'edit' | 'password' | 'status'; student: Student };
+    | {
+          action: 'edit' | 'password' | 'status' | 'delete';
+          student: Student;
+      };
 type OpenEditor = (editor: Editor) => void;
 
 export interface DashboardProps {
@@ -144,10 +150,100 @@ function Avatar({ student }: { student: Student }) {
 function StudentMenu({
     student,
     open,
+    portal,
+    studentsUrl,
 }: {
     student: Student;
     open: OpenEditor;
+    portal: DashboardProps['portal'];
+    studentsUrl: string | null;
 }) {
+    const [sharing, setSharing] = useState(false);
+
+    async function shareLogin(copy = false) {
+        if (!studentsUrl || sharing) {
+            return;
+        }
+
+        setSharing(true);
+
+        try {
+            const response = await fetch(
+                studentsUrl +
+                    '/' +
+                    student.id +
+                    '/share-login?portal=' +
+                    portal,
+                {
+                    method: 'POST',
+                    cache: 'no-store',
+                    headers: {
+                        Accept: 'application/json',
+                        'X-CSRF-TOKEN':
+                            document.querySelector<HTMLMetaElement>(
+                                'meta[name="csrf-token"]',
+                            )?.content ?? '',
+                    },
+                },
+            );
+
+            if (response.status === 409) {
+                toast.error((await response.json()).message);
+
+                return;
+            }
+
+            if (response.status === 429) {
+                toast.error('Too many requests. Try again in a minute.');
+
+                return;
+            }
+
+            if (!response.ok) {
+                toast.error(
+                    'Login unavailable. Refresh the portal and try again.',
+                );
+
+                return;
+            }
+
+            const { username, password, phone } = await response.json();
+            const message = [
+                'TestMaker student login',
+                window.location.origin + '/student/login',
+                'Username: ' + username,
+                'Password: ' + password,
+            ].join('\n');
+
+            if (copy) {
+                await navigator.clipboard.writeText(message);
+                toast.success(
+                    'Login copied. Paste it into a private WhatsApp chat.',
+                );
+
+                return;
+            }
+
+            // Hand the draft to the app without putting credentials in an HTTP URL.
+            const recipient = phone
+                ? 'phone=' + encodeURIComponent(phone) + '&'
+                : '';
+            window.location.href =
+                'whatsapp://send?' +
+                recipient +
+                'text=' +
+                encodeURIComponent(message);
+        } catch {
+            toast.error(
+                copy
+                    ? 'Could not copy the login details.'
+                    : 'Could not open WhatsApp. Use Copy login for WhatsApp Web in the student menu.',
+            );
+        } finally {
+            setSharing(false);
+        }
+    }
+
     async function copyLogin() {
         try {
             await navigator.clipboard.writeText(
@@ -162,51 +258,88 @@ function StudentMenu({
     }
 
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+        <div className="flex items-center">
+            {student.is_active && (
                 <Button
                     size="icon"
                     variant="ghost"
-                    className="shrink-0 rounded-full"
-                    aria-label={'Manage ' + student.name}
+                    className="shrink-0 rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
+                    aria-label={'Share login on WhatsApp for ' + student.name}
+                    title={
+                        student.parent_whatsapp
+                            ? 'Share login on WhatsApp with ' +
+                              student.parent_whatsapp
+                            : 'Share login on WhatsApp'
+                    }
+                    disabled={sharing}
+                    onClick={() => void shareLogin()}
                 >
-                    <EllipsisIcon />
+                    <MessageCircleIcon />
                 </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                    onSelect={() => open({ action: 'edit', student })}
-                >
-                    <PencilIcon />
-                    Edit profile
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                    onSelect={() => open({ action: 'password', student })}
-                >
-                    <KeyRoundIcon />
-                    Change password
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void copyLogin()}>
-                    <CopyIcon />
-                    Copy username and link
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                    onSelect={() => open({ action: 'status', student })}
-                >
-                    {student.is_active ? (
-                        <>
-                            <UserRoundXIcon />
-                            Deactivate login
-                        </>
-                    ) : (
-                        <>
-                            <UserRoundCheckIcon />
-                            Activate login
-                        </>
+            )}
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        className="shrink-0 rounded-full"
+                        aria-label={'Manage ' + student.name}
+                    >
+                        <EllipsisIcon />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                        onSelect={() => open({ action: 'edit', student })}
+                    >
+                        <PencilIcon />
+                        Edit profile
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        onSelect={() => open({ action: 'password', student })}
+                    >
+                        <KeyRoundIcon />
+                        Change password
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void copyLogin()}>
+                        <CopyIcon />
+                        Copy username and link
+                    </DropdownMenuItem>
+                    {student.is_active && (
+                        <DropdownMenuItem
+                            onSelect={() => void shareLogin(true)}
+                            disabled={sharing}
+                        >
+                            <MessageCircleIcon />
+                            Copy login for WhatsApp Web
+                        </DropdownMenuItem>
                     )}
-                </DropdownMenuItem>
-            </DropdownMenuContent>
-        </DropdownMenu>
+                    <DropdownMenuItem
+                        onSelect={() => open({ action: 'status', student })}
+                    >
+                        {student.is_active ? (
+                            <>
+                                <UserRoundXIcon />
+                                Deactivate login
+                            </>
+                        ) : (
+                            <>
+                                <UserRoundCheckIcon />
+                                Activate login
+                            </>
+                        )}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => open({ action: 'delete', student })}
+                    >
+                        <Trash2Icon />
+                        Delete student
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        </div>
     );
 }
 
@@ -224,18 +357,33 @@ function StudentEditor({
     const student = editor.action === 'add' ? undefined : editor.student;
     const url = props.students_url + (student ? '/' + student.id : '');
     const query = '?portal=' + props.portal;
-    const title =
-        editor.action === 'add'
-            ? parent
-                ? 'Add child'
-                : 'Add student'
-            : editor.action === 'edit'
-              ? 'Edit profile'
-              : editor.action === 'password'
-                ? 'Change password'
-                : student?.is_active
-                  ? 'Deactivate login'
-                  : 'Activate login';
+    const title = {
+        add: parent ? 'Add child' : 'Add student',
+        edit: 'Edit profile',
+        password: 'Change password',
+        status: student?.is_active ? 'Deactivate login' : 'Activate login',
+        delete: 'Delete student',
+    }[editor.action];
+
+    function confirmAction() {
+        const options = {
+            preserveScroll: true,
+            preserveState: 'errors' as const,
+            onStart: () => setBusy(true),
+            onFinish: () => setBusy(false),
+            onSuccess: close,
+        };
+
+        if (editor.action === 'delete') {
+            router.delete(url + query, options);
+        } else if (editor.action === 'status') {
+            router.put(
+                url + '/status' + query,
+                { is_active: !editor.student.is_active },
+                options,
+            );
+        }
+    }
 
     return (
         <Modal
@@ -243,7 +391,7 @@ function StudentEditor({
             onOpenChange={close}
             title={title}
             className={
-                editor.action === 'password' || editor.action === 'status'
+                editor.action !== 'add' && editor.action !== 'edit'
                     ? 'max-w-md'
                     : ''
             }
@@ -259,37 +407,32 @@ function StudentEditor({
                     </div>
                 </div>
             )}
-            {editor.action === 'status' ? (
+            {editor.action === 'status' || editor.action === 'delete' ? (
                 <div className="space-y-5">
                     <p className="text-sm">
-                        {editor.student.is_active
-                            ? 'This student will lose sign-in access. Their profile and test history will be kept.'
-                            : 'This student can sign in again with their existing password.'}
+                        {editor.action === 'delete'
+                            ? 'This permanently deletes the student profile and login. Past tests and results will remain in the portal.'
+                            : editor.student.is_active
+                              ? 'This student will lose sign-in access. Their profile and test history will be kept.'
+                              : 'This student can sign in again with their existing password.'}
                     </p>
                     <div className="flex justify-end gap-2">
-                        <Button variant="outline" onClick={close}>
+                        <Button
+                            variant="outline"
+                            onClick={close}
+                            disabled={busy}
+                        >
                             Cancel
                         </Button>
                         <Button
                             disabled={busy}
                             variant={
+                                editor.action === 'delete' ||
                                 editor.student.is_active
                                     ? 'destructive'
                                     : 'default'
                             }
-                            onClick={() =>
-                                router.put(
-                                    url + '/status' + query,
-                                    { is_active: !editor.student.is_active },
-                                    {
-                                        preserveScroll: true,
-                                        preserveState: 'errors',
-                                        onStart: () => setBusy(true),
-                                        onFinish: () => setBusy(false),
-                                        onSuccess: close,
-                                    },
-                                )
-                            }
+                            onClick={confirmAction}
                         >
                             {title}
                         </Button>
@@ -457,7 +600,7 @@ function Family({ props, open }: { props: DashboardProps; open: OpenEditor }) {
                             aria-current={
                                 student.id === id ? 'true' : undefined
                             }
-                            className="flex h-full items-center gap-3 rounded-2xl py-4 pl-4 pr-11 hover:bg-emerald-400/5"
+                            className="flex h-full items-center gap-3 rounded-2xl py-4 pl-4 pr-20 hover:bg-emerald-400/5"
                         >
                             <Avatar student={student} />
                             <div className="min-w-0 break-words">
@@ -474,7 +617,12 @@ function Family({ props, open }: { props: DashboardProps; open: OpenEditor }) {
                             </div>
                         </Link>
                         <div className="absolute right-1 top-2">
-                            <StudentMenu student={student} open={open} />
+                            <StudentMenu
+                                student={student}
+                                open={open}
+                                portal={props.portal}
+                                studentsUrl={props.students_url}
+                            />
                         </div>
                     </div>
                 ))}
@@ -649,7 +797,7 @@ function SchoolRoster({
                 </div>
             ) : (
                 <>
-                    <div className="hidden grid-cols-[minmax(0,2fr)_1fr_1fr_1fr_1fr_2.5rem] gap-3 rounded-xl bg-slate-50 px-3 py-3 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300 lg:grid">
+                    <div className="hidden grid-cols-[minmax(0,2fr)_1fr_1fr_1fr_1fr_5rem] gap-3 rounded-xl bg-slate-50 px-3 py-3 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300 lg:grid">
                         {[
                             'Student',
                             'Class',
@@ -664,7 +812,7 @@ function SchoolRoster({
                         {students.data.map((student) => (
                             <li
                                 key={student.id}
-                                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3 text-sm lg:grid-cols-[minmax(0,2fr)_1fr_1fr_1fr_1fr_2.5rem] lg:gap-3 lg:px-3"
+                                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3 text-sm lg:grid-cols-[minmax(0,2fr)_1fr_1fr_1fr_1fr_5rem] lg:gap-3 lg:px-3"
                             >
                                 <div className="flex min-w-0 items-center gap-3">
                                     <Avatar student={student} />
@@ -708,6 +856,8 @@ function SchoolRoster({
                                     <StudentMenu
                                         student={student}
                                         open={open}
+                                        portal={props.portal}
+                                        studentsUrl={props.students_url}
                                     />
                                 </div>
                             </li>

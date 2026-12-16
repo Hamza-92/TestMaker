@@ -26,6 +26,7 @@ export interface Student {
     school_class: SchoolClass | null;
     section: string | null;
     roll_number: string | null;
+    parent_whatsapp: string | null;
 }
 
 function Field({
@@ -242,6 +243,7 @@ export function StudentForm({
         class_id: student?.school_class?.id.toString() ?? '',
         section: student?.section ?? '',
         roll_number: student?.roll_number ?? '',
+        parent_whatsapp: student?.parent_whatsapp ?? '',
         password: '',
     });
 
@@ -329,6 +331,24 @@ export function StudentForm({
                         </Field>
                     </>
                 )}
+                <Field
+                    id="student-parent-whatsapp"
+                    label="Parent’s WhatsApp (optional)"
+                    error={form.errors.parent_whatsapp}
+                >
+                    <Input
+                        id="student-parent-whatsapp"
+                        type="tel"
+                        autoComplete="off"
+                        placeholder="0300 1234567"
+                        value={form.data.parent_whatsapp}
+                        onChange={(event) =>
+                            form.setData('parent_whatsapp', event.target.value)
+                        }
+                        maxLength={32}
+                        aria-invalid={!!form.errors.parent_whatsapp}
+                    />
+                </Field>
                 {!student && (
                     <PasswordField
                         value={form.data.password}

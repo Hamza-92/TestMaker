@@ -388,4 +388,9 @@ it('scopes practice history and setup to the selected child and class', function
     $this->postJson("/mock-tests/attempts/$attempt->id/submit")->assertOk();
     $this->get("/mock-tests/portal/parent?child=$child->id&tab=results")->assertInertia(fn (Assert $page) => $page
         ->where('stats.completed', 1)->where('stats.average', 0)->where('history.data.0.score', 0));
+    $this->delete("/mock-tests/students/$child->id")->assertRedirect('/mock-tests/portal/parent');
+    $this->get("/mock-tests/attempts/$attempt->id")->assertInertia(fn (Assert $page) => $page
+        ->where('attempt.student_name', 'Alex')->where('portal_url', '/mock-tests/portal/parent?tab=results'));
+    $this->get('/mock-tests/portal/parent?tab=results')->assertInertia(fn (Assert $page) => $page
+        ->where('student_count', 1)->where('history.data.0.student', 'Alex'));
 });
