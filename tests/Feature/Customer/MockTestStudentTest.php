@@ -7,9 +7,13 @@ use App\Models\MockTestStudent;
 use App\Models\SchoolClass;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
+use PhpOffice\PhpSpreadsheet\Reader\Xlsx as ExcelReader;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx as ExcelWriter;
 
 uses(RefreshDatabase::class);
 
@@ -38,6 +42,82 @@ beforeEach(function () {
         'name' => 'Ahmad Khan', 'class_id' => $this->grade->id,
         'password' => '012345',
     ];
+});
+
+function schoolRosterFile(array $rows, ?Spreadsheet $template = null): UploadedFile
+{
+    $book = $template ?? new Spreadsheet;
+    $sheet = $book->getActiveSheet();
+    if (! $template) {
+        $sheet->fromArray(['Student name', 'Roll number', 'Password']);
+    }
+    $sheet->fromArray($rows, null, 'A2', true);
+    $file = UploadedFile::fake()->create('students.xlsx');
+    (new ExcelWriter($book))->save($file->getRealPath());
+
+    return $file;
+}
+
+it('imports the school template with generated logins and preserves leading zeros', function () {
+    $school = studentPortalOwner();
+    $response = $this->actingAs($school)->get($this->roster.'/template?portal=school')
+        ->assertOk()->assertDownload('student-template.xlsx');
+    $template = UploadedFile::fake()->createWithContent('template.xlsx', $response->streamedContent());
+    $book = (new ExcelReader)->load($template->getRealPath());
+    expect($book->getActiveSheet()->getStyle('C2')->getNumberFormat()->getFormatCode())->toBe('@');
+
+    $this->post($this->roster.'/import?portal=school', [
+        'file' => schoolRosterFile([['Sara Ali', '007', '012345'], [], ['Sara Ali', '008', 987654]], $book),
+        'class_id' => $this->grade->id, 'section' => 'a', 'owner_id' => studentPortalOwner()->id,
+    ])->assertSessionHasNoErrors()->assertRedirect('/mock-tests/portal/school?class_id='.$this->grade->id.'&section=A');
+
+    $students = MockTestStudent::where('owner_id', $school->id)->where('portal', 'school')
+        ->where('class_id', $this->grade->id)->where('section', 'A')->orderBy('roll_number')->get();
+    expect($students->pluck('roll_number')->all())->toBe(['007', '008'])
+        ->and($students->pluck('username')->unique())->toHaveCount(2)
+        ->and($students[0]->username)->toMatch('/^saraali\d{3}$/')
+        ->and(Hash::check('012345', $students[0]->password))->toBeTrue()
+        ->and(Hash::check('987654', $students[1]->password))->toBeTrue();
+});
+
+it('reports spreadsheet row errors without saving partial batches or exposing passwords', function () {
+    $this->actingAs(studentPortalOwner())->post($this->roster, $this->profile + ['section' => 'A', 'roll_number' => '03']);
+    $placement = ['class_id' => $this->grade->id, 'section' => 'a'];
+    $this->post($this->roster.'/import', $placement + ['file' => schoolRosterFile([
+        ['Valid', '01', '123456'], ['Repeated', '01', '234567'], ['Existing', '03', '456789'], ['Short', '02', '04123'],
+    ])])->assertSessionHasErrors('file');
+    expect(session('errors')->first('file'))->toContain('Row 3', 'Row 4', 'Row 5')->not->toContain('04123');
+    expect(MockTestStudent::count())->toBe(1);
+});
+
+it('rejects malformed, empty, oversized and formula workbooks', function () {
+    $this->actingAs(studentPortalOwner());
+    foreach ([
+        UploadedFile::fake()->createWithContent('bad.xlsx', 'invalid workbook'),
+        schoolRosterFile([]),
+        schoolRosterFile(array_fill(0, 51, ['Student', '05', '123456'])),
+        schoolRosterFile([['Student', '09', '=123456']]),
+    ] as $file) {
+        $this->post($this->roster.'/import', ['file' => $file, 'class_id' => $this->grade->id, 'section' => 'A'])
+            ->assertSessionHasErrors('file');
+    }
+    expect(MockTestStudent::count())->toBe(0);
+});
+
+it('restricts the template and import to school roster managers and their permitted classes', function () {
+    $this->actingAs(studentPortalOwner(true))->get($this->roster.'/template')->assertForbidden();
+    $this->post($this->roster.'/import?portal=school')->assertForbidden();
+    $teacher = User::factory()->create([
+        'user_type' => UserType::Teacher, 'school_id' => studentPortalOwner()->id,
+        'access_scope' => [], 'teacher_permissions' => [TeacherPermission::UseMockTests->value],
+    ]);
+    $this->actingAs($teacher)->get($this->roster.'/template')->assertForbidden();
+    $this->post($this->roster.'/import')->assertForbidden();
+    $teacher->update(['teacher_permissions' => [TeacherPermission::ManageMockTestStudents->value]]);
+    $this->post($this->roster.'/import', [
+        'file' => schoolRosterFile([['Ahmad', '07', '123456']]), 'class_id' => $this->grade->id, 'section' => 'A',
+    ])->assertSessionHasErrors('class_id');
+    expect(MockTestStudent::count())->toBe(0);
 });
 
 it('allows a parent to create multiple child logins and limits the parent portal to mock tests', function () {

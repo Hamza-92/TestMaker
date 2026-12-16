@@ -9,6 +9,7 @@ import {
     CopyIcon,
     EllipsisIcon,
     ExternalLinkIcon,
+    FileUpIcon,
     GraduationCapIcon,
     KeyRoundIcon,
     PencilIcon,
@@ -32,7 +33,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { ResetPassword, StudentForm } from './students';
+import { ResetPassword, StudentForm, StudentImport } from './students';
 import type { Student, SchoolClass } from './students';
 
 interface Page<T> {
@@ -806,6 +807,7 @@ function TestHistory({ page, tab }: { page: Page<Attempt>; tab: Tab }) {
 
 export function PortalDashboard(props: DashboardProps) {
     const [editor, setEditor] = useState<Editor | null>(null);
+    const [importing, setImporting] = useState(false);
     const [selecting, setSelecting] = useState(false);
     const parent = props.portal === 'parent';
     const title = parent ? 'Parent Portal' : 'School Portal';
@@ -988,6 +990,17 @@ export function PortalDashboard(props: DashboardProps) {
                             )}
                         </Link>
                     ))}
+                    {!parent && canAdd && props.tab === 'students' && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            className="my-2 w-full self-center rounded-lg bg-emerald-600 font-semibold text-white hover:bg-emerald-700 sm:ml-auto sm:w-auto"
+                            onClick={() => setImporting(true)}
+                        >
+                            <FileUpIcon />
+                            Import students
+                        </Button>
+                    )}
                 </nav>
                 <div className="px-4 py-4 sm:px-6">
                     {props.tab === 'students' && (
@@ -998,6 +1011,15 @@ export function PortalDashboard(props: DashboardProps) {
                     )}
                 </div>
             </section>
+            {importing && !parent && props.students_url && props.classes && (
+                <StudentImport
+                    url={props.students_url}
+                    classes={props.classes}
+                    classId={props.filters.class_id}
+                    section={props.filters.section}
+                    close={() => setImporting(false)}
+                />
+            )}
             {editor && (
                 <StudentEditor
                     editor={editor}

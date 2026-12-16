@@ -278,6 +278,8 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
             ->middleware(['school.feature:allow_mock_tests', 'teacher.feature:manage_mock_test_students'])
             ->group(function () {
                 Route::get('/', [MockTestStudentController::class, 'index'])->name('index');
+                Route::get('template', [MockTestStudentController::class, 'template'])->name('template');
+                Route::post('import', [MockTestStudentController::class, 'import'])->name('import');
                 Route::post('/', [MockTestStudentController::class, 'store'])->name('store');
                 Route::put('{student}', [MockTestStudentController::class, 'update'])->whereNumber('student')->name('update');
                 Route::put('{student}/status', [MockTestStudentController::class, 'status'])->whereNumber('student')->name('status');

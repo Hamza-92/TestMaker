@@ -1,8 +1,14 @@
 import { useForm } from '@inertiajs/react';
+import {
+    DownloadIcon,
+    FileSpreadsheetIcon,
+    UploadCloudIcon,
+} from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import { MockTestSelect } from '@/components/mock-test-select';
 import PasswordInput from '@/components/password-input';
+import { Modal } from '@/components/tm/modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -39,6 +45,155 @@ function Field({
             {children}
             <InputError message={error} role="alert" />
         </div>
+    );
+}
+
+export function StudentImport({
+    url,
+    classes,
+    classId,
+    section,
+    close,
+}: {
+    url: string;
+    classes: SchoolClass[];
+    classId: number | null;
+    section: string;
+    close: () => void;
+}) {
+    const form = useForm({
+        class_id: classId?.toString() ?? '',
+        section,
+        file: null as File | null,
+    });
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        form.post(url + '/import?portal=school', {
+            preserveScroll: true,
+            preserveState: 'errors',
+            onSuccess: close,
+        });
+    }
+
+    return (
+        <Modal
+            open
+            title="Import students"
+            className="max-w-lg"
+            onOpenChange={() => {
+                if (!form.processing) {
+                    close();
+                }
+            }}
+        >
+            <form onSubmit={submit} className="space-y-5">
+                <a
+                    href={url + '/template?portal=school'}
+                    download
+                    className="flex items-center gap-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-950 transition-colors hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-100 dark:hover:bg-emerald-900"
+                >
+                    <FileSpreadsheetIcon className="size-6 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    Download Excel template
+                    <DownloadIcon className="ml-auto size-4 shrink-0" />
+                </a>
+                <fieldset
+                    disabled={form.processing}
+                    className="grid min-w-0 grid-cols-2 gap-4"
+                >
+                    <Field
+                        id="import-class"
+                        label="Class"
+                        error={form.errors.class_id}
+                    >
+                        <MockTestSelect
+                            id="import-class"
+                            label="Class"
+                            placeholder="Select"
+                            value={form.data.class_id}
+                            onChange={(value) =>
+                                form.setData('class_id', value)
+                            }
+                            options={classes.map((item) => ({
+                                value: String(item.id),
+                                label: item.name,
+                            }))}
+                            invalid={!!form.errors.class_id}
+                            className="rounded-md data-[size=default]:h-9"
+                            required
+                        />
+                    </Field>
+                    <Field
+                        id="import-section"
+                        label="Section"
+                        error={form.errors.section}
+                    >
+                        <Input
+                            id="import-section"
+                            value={form.data.section}
+                            onChange={(event) =>
+                                form.setData('section', event.target.value)
+                            }
+                            maxLength={40}
+                            placeholder="e.g. A"
+                            required
+                        />
+                    </Field>
+                    <div className="col-span-2 space-y-2">
+                        <label className="relative flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed border-brand-200 px-3 py-5 text-sm transition-colors focus-within:ring-2 focus-within:ring-brand-500 hover:bg-brand-50 dark:border-brand-800 dark:hover:bg-brand-950">
+                            <UploadCloudIcon className="mb-1 size-6 text-brand-600 dark:text-sky-300" />
+                            <span className="max-w-full truncate font-semibold">
+                                {form.data.file?.name ??
+                                    'Choose or drop a file'}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                                .xlsx · Up to 50 students · 1 MB
+                            </span>
+                            <input
+                                type="file"
+                                aria-label="Student Excel file"
+                                accept=".xlsx"
+                                required
+                                className="absolute inset-0 size-full cursor-pointer opacity-0"
+                                onChange={(event) => {
+                                    form.clearErrors('file');
+                                    form.setData(
+                                        'file',
+                                        event.target.files?.[0] ?? null,
+                                    );
+                                }}
+                            />
+                        </label>
+                        <InputError
+                            className="whitespace-pre-line"
+                            message={form.errors.file}
+                            role="alert"
+                        />
+                    </div>
+                </fieldset>
+                <div className="flex justify-end gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={close}
+                        disabled={form.processing}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        disabled={
+                            form.processing ||
+                            !form.data.file ||
+                            !form.data.class_id ||
+                            !form.data.section.trim()
+                        }
+                    >
+                        {form.processing ? 'Importing…' : 'Import students'}
+                    </Button>
+                </div>
+            </form>
+        </Modal>
     );
 }
 
