@@ -10,29 +10,42 @@ export type QatAnswerLineSettings = {
 
 export function QatAnswerLines({
     settings,
-    typeId,
+    typeIds,
 }: {
     settings: QatAnswerLineSettings;
-    typeId: number;
+    typeIds: number[];
 }) {
-    const type = settings.types[typeId];
-    const count = type?.line_count ?? settings.default_line_count;
-    const spacing = type?.line_spacing ?? settings.default_line_spacing;
-    const height =
-        spacing === undefined ? (settings.line_spacing ?? 20) : spacing * 20;
+    const layout = typeIds
+        .map((id) => settings.types[id])
+        .filter((type) => type?.show_lines !== false)
+        .map((type) => {
+            const spacing = type?.line_spacing ?? settings.default_line_spacing;
 
-    if (type?.show_lines === false || count === 0) {
+            return {
+                count: type?.line_count ?? settings.default_line_count,
+                height:
+                    spacing === undefined
+                        ? (settings.line_spacing ?? 20)
+                        : spacing * 20,
+            };
+        })
+        .sort(
+            (left, right) =>
+                right.count - left.count || right.height - left.height,
+        )[0];
+
+    if (!layout?.count) {
         return null;
     }
 
     return (
-        <div aria-hidden="true" className="mt-1">
-            {Array.from({ length: count }, (_, index) => (
+        <div aria-hidden="true" className="mt-1 w-full">
+            {Array.from({ length: layout.count }, (_, index) => (
                 <div
                     key={index}
                     data-qat-answer-line
                     className="break-inside-avoid border-b border-slate-400"
-                    style={{ height }}
+                    style={{ height: layout.height }}
                 />
             ))}
         </div>

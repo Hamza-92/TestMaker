@@ -408,19 +408,29 @@ function QatTypeHeading({
     if (pairedAlternative) {
         const heading = alternatives[0];
         const marks = typeMarksLabel(section, medium);
-        const renderHeading = (englishText: string, urduText: string) => (
+        const renderHeading = (
+            englishText: string,
+            urduText: string,
+            showNumber = false,
+        ) => (
             <>
                 {!urduOnly && (
                     <div dir="ltr" lang="en" className="text-left">
-                        <span className="whitespace-nowrap">Q.{number}:-</span>{' '}
+                        {showNumber && (
+                            <span className="whitespace-nowrap">
+                                Q.{number}:-{' '}
+                            </span>
+                        )}
                         <QuestionContent value={englishText} inline />
                     </div>
                 )}
                 {(urduOnly || (medium === 'Both' && urduText)) && (
                     <div dir="rtl" lang="ur" className="text-right">
-                        <span className="whitespace-nowrap">
-                            سوال نمبر {number}:-
-                        </span>{' '}
+                        {showNumber && (
+                            <span className="whitespace-nowrap">
+                                سوال نمبر {number}:-{' '}
+                            </span>
+                        )}
                         <QuestionContent value={urduText} inline />
                     </div>
                 )}
@@ -442,6 +452,7 @@ function QatTypeHeading({
                     primary={renderHeading(
                         english,
                         urdu || (urduOnly ? section.title : ''),
+                        true,
                     )}
                     alternative={
                         medium === 'Both' ? (
@@ -583,33 +594,42 @@ function QatPaperQuestion({
     answerLineSettings?: QatAnswerLineSettings;
 }) {
     const alternatives = paperAlternatives(question);
-    function renderQuestion(item: QatQuestion, mainNumber?: number) {
+    function renderQuestion(item: QatQuestion, isAlternative = false) {
+        const itemNumber =
+            isAlternative && !qatObjectivePassageItems(item).length
+                ? undefined
+                : number;
+        const mainNumber = isAlternative ? undefined : typeNumber;
+
         return item.is_objective ? (
             <QatObjectiveQuestion
                 question={item}
-                number={number}
+                number={itemNumber}
                 typeNumber={mainNumber}
                 showAnswers={showAnswers}
                 settings={objectiveSettings}
                 displayMedium={medium}
             />
         ) : (
-            <>
-                <QatQuestionContent
-                    question={item}
-                    number={number === undefined ? undefined : String(number)}
-                    typeNumber={mainNumber}
-                    displayMedium={medium}
-                />
-                {answerLineSettings && (
-                    <QatAnswerLines
-                        settings={answerLineSettings}
-                        typeId={item.question_type_id}
-                    />
-                )}
-            </>
+            <QatQuestionContent
+                question={item}
+                number={
+                    itemNumber === undefined ? undefined : String(itemNumber)
+                }
+                typeNumber={mainNumber}
+                displayMedium={medium}
+            />
         );
     }
+
+    const answerLines = answerLineSettings && (
+        <QatAnswerLines
+            settings={answerLineSettings}
+            typeIds={[question, ...alternatives]
+                .filter((choice) => !choice.is_objective)
+                .map((choice) => choice.question_type_id)}
+        />
+    );
 
     if (sideBySide && alternatives[0]) {
         return (
@@ -619,14 +639,15 @@ function QatPaperQuestion({
             >
                 <QatOrPair
                     medium={medium}
-                    primary={renderQuestion(question, typeNumber)}
-                    alternative={renderQuestion(alternatives[0])}
+                    primary={renderQuestion(question)}
+                    alternative={renderQuestion(alternatives[0], true)}
                 />
                 {marksLabel && (
                     <div dir="ltr" className="text-center text-xs font-bold">
                         {marksLabel}
                     </div>
                 )}
+                {answerLines}
             </div>
         );
     }
@@ -639,7 +660,7 @@ function QatPaperQuestion({
             {marksLabel ? (
                 <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
-                        {renderQuestion(question, typeNumber)}
+                        {renderQuestion(question)}
                     </div>
                     <span
                         dir="ltr"
@@ -649,7 +670,7 @@ function QatPaperQuestion({
                     </span>
                 </div>
             ) : (
-                renderQuestion(question, typeNumber)
+                renderQuestion(question)
             )}
             {alternatives.map((alternative) => (
                 <Fragment key={alternative.id}>
@@ -664,9 +685,10 @@ function QatPaperQuestion({
                             </span>
                         )}
                     </div>
-                    {renderQuestion(alternative)}
+                    {renderQuestion(alternative, true)}
                 </Fragment>
             ))}
+            {answerLines}
         </div>
     );
 }
