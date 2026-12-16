@@ -8,6 +8,7 @@ use App\Models\Question;
 use App\Models\User;
 use App\Support\AppUserAccess;
 use App\Support\MockTests\MockTestCatalog;
+use App\Support\MockTests\MockTestPortals;
 use App\Support\OnlineTests\OnlineTestQuestionMapper;
 use App\Support\Questions\QuestionSubmissionCatalog;
 use App\Support\SubscriptionAccess;
@@ -23,7 +24,7 @@ use Inertia\Response;
 
 class MockTestAttemptController extends Controller
 {
-    public function __construct(private MockTestCatalog $mockTests) {}
+    public function __construct(private MockTestCatalog $mockTests, private MockTestPortals $portals) {}
 
     public function store(Request $request, int $chapter, QuestionSubmissionCatalog $catalog): RedirectResponse
     {
@@ -35,6 +36,9 @@ class MockTestAttemptController extends Controller
         $curriculum = (int) $chapter->pattern_id;
         $class = (int) $chapter->class_id;
         $subject = (int) $chapter->subject_id;
+        $portal = $this->portals->resolve();
+        $child = $this->portals->child($portal);
+        abort_if($child && (int) $child->class_id !== $class, 404);
 
         abort_unless(
             AppUserAccess::allowsSubject($access, $curriculum, $class, $subject)
@@ -59,7 +63,7 @@ class MockTestAttemptController extends Controller
         ];
         $attempt = MockTestAttempt::query()->where($startKey)->first();
         if ($attempt !== null) {
-            abort_unless($attempt->chapter_id === $chapter->id, 404);
+            $this->checkStart($attempt, $chapter->id, $portal, $child?->id);
 
             return redirect()->route('customer.mock-tests.attempts.show', $attempt);
         }
@@ -94,12 +98,14 @@ class MockTestAttemptController extends Controller
 
         $attempt = MockTestAttempt::query()->firstOrCreate($startKey, [
             'chapter_id' => $chapter->id,
-            'student_name' => $data['student_name'],
+            'student_name' => $child?->name ?? $data['student_name'],
             'school_name' => $data['school_name'] ?? null,
             'parent_whatsapp' => $data['parent_whatsapp'] ?? null,
             'mode' => $data['mode'],
             'question_source' => $source,
             'context' => [
+                'portal' => $portal,
+                'student_id' => $child?->id,
                 'curriculum_id' => $curriculum,
                 'class_id' => $class,
                 'subject_id' => $subject,
@@ -115,9 +121,16 @@ class MockTestAttemptController extends Controller
             'answers' => [],
             'expires_at' => $data['mode'] === 'timed' ? now()->addMinutes((int) $data['duration_minutes']) : null,
         ]);
-        abort_unless($attempt->chapter_id === $chapter->id, 404);
+        $this->checkStart($attempt, $chapter->id, $portal, $child?->id);
 
         return redirect()->route('customer.mock-tests.attempts.show', $attempt);
+    }
+
+    private function checkStart(MockTestAttempt $attempt, int $chapterId, string $portal, ?int $childId): void
+    {
+        abort_unless($attempt->chapter_id === $chapterId
+            && ($attempt->context['portal'] ?? $this->portals->primary()) === $portal
+            && ($attempt->context['student_id'] ?? null) === $childId, 404);
     }
 
     public function show(Request $request, string $attempt): Response
@@ -155,6 +168,11 @@ class MockTestAttemptController extends Controller
                 ],
                 'review' => $this->answerReview($attempt),
                 'can_start_mock_tests' => $canStartMockTests,
+                'portal_url' => route('customer.mock-tests.portal.show', [
+                    'portal' => $attempt->context['portal'] ?? $this->portals->primary(),
+                    'child' => $attempt->context['student_id'] ?? null,
+                    'tab' => 'results',
+                ], false),
             ]);
         }
 
@@ -235,14 +253,10 @@ class MockTestAttemptController extends Controller
     {
         $user = $request->user();
         $record = MockTestAttempt::query()->where('user_id', $user->id)->whereKey($attempt)->lockForUpdate()->firstOrFail();
+        $this->portals->resolve($record->context['portal'] ?? $this->portals->primary());
         if ($user->isTeacher()) {
             $access = $this->teacherAttemptAccess($user, $record);
-            $scope = $record->context;
-            abort_unless(
-                AppUserAccess::allowsSubject($access, $scope['curriculum_id'], $scope['class_id'], $scope['subject_id'])
-                && AppUserAccess::allowsChapter($access, $scope['curriculum_id'], $scope['class_id'], $scope['subject_id'], $scope['chapter_id']),
-                404,
-            );
+            abort_unless($record->withinScope($access), 404);
         }
 
         return $record;

@@ -1,37 +1,28 @@
 import { Head, Link } from '@inertiajs/react';
-import {
-    ArrowLeftIcon,
-    ArrowRightIcon,
-    ClipboardListIcon,
-    LockKeyholeIcon,
-    UserRoundIcon,
-    UsersRoundIcon,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { ArrowRightIcon, LockKeyholeIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { iconCardStyle } from '@/lib/icon-appearance';
 import { cn } from '@/lib/utils';
 
+import { PortalDashboard } from './portal-dashboard';
+import type { DashboardProps } from './portal-dashboard';
+
 const portals = {
     parent: {
         title: 'Parent Portal',
-        description: 'Manage your child’s login and mock tests.',
+        description: 'Manage your children’s logins and mock tests.',
         unavailable: 'For parent accounts',
-        roster: 'My Child',
     },
     school: {
         title: 'School Portal',
         description: 'Manage students and create class tests.',
         unavailable: 'For school accounts',
-        roster: 'Students',
     },
 } as const;
 
 const colors = {
     parent: {
         accent: '#047857',
-        surface: 'bg-emerald-700',
-        detail: 'border-emerald-200/30 bg-teal-300/10',
         scene: 'from-[#09b596] to-[#50e4bc]',
         locked: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-200',
         entryButton:
@@ -39,8 +30,6 @@ const colors = {
     },
     school: {
         accent: '#1447e6',
-        surface: 'bg-brand-700',
-        detail: 'border-sky-200/30 bg-sky-300/10',
         scene: 'from-[#3585ff] to-[#6edaff]',
         locked: 'bg-brand-50 text-brand-800 dark:bg-brand-400/10 dark:text-brand-200',
         entryButton:
@@ -51,14 +40,8 @@ const colors = {
 type Portal = keyof typeof portals;
 
 type Props =
-    | { view: 'home'; portal: Portal; portal_url: string }
-    | {
-          view: 'portal';
-          portal: Portal;
-          home_url: string;
-          students_url: string | null;
-          tests_url: string | null;
-      };
+    | { view: 'home'; portal_urls: Partial<Record<Portal, string>> }
+    | DashboardProps;
 
 function MockTestsBanner() {
     return (
@@ -259,127 +242,24 @@ function PortalEntryCard({
     );
 }
 
-function PortalCard({
-    title,
-    description,
-    href,
-    color,
-    icon: Icon,
-}: {
-    title: string;
-    description: string;
-    href: string;
-    color: Portal;
-    icon: LucideIcon;
-}) {
-    const theme = colors[color];
-
-    return (
-        <Link
-            href={href}
-            style={iconCardStyle(theme.accent)}
-            className={cn(
-                'group relative isolate flex min-h-56 flex-col overflow-hidden rounded-2xl p-6 text-white shadow-sm transition-shadow hover:shadow-[0_12px_28px_-10px_rgba(var(--tm-accent-rgb),0.35)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tm-accent)] sm:p-8',
-                theme.surface,
-            )}
-        >
-            <span
-                aria-hidden="true"
-                className={cn(
-                    'absolute -bottom-36 -right-12 -z-10 size-80 rounded-full border',
-                    theme.detail,
-                )}
-            />
-            <span
-                aria-hidden="true"
-                className="absolute -bottom-48 -right-16 -z-10 size-96 rounded-full border border-white/20"
-            />
-            <span className="mb-7 flex items-start justify-between gap-4">
-                <span className="grid size-14 shrink-0 place-items-center rounded-2xl border border-white/20 bg-white/15">
-                    <Icon aria-hidden="true" className="size-6" />
-                </span>
-                <ArrowRightIcon
-                    aria-hidden="true"
-                    className="mt-1 size-5 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
-                />
-            </span>
-            <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
-            <p className="mt-1 max-w-xs text-sm leading-relaxed text-white/90">
-                {description}
-            </p>
-        </Link>
-    );
-}
-
 export default function MockTestPortal(props: Props) {
-    const { portal } = props;
-    const title = props.view === 'home' ? 'Mock Tests' : portals[portal].title;
+    if (props.view === 'portal') {
+        return <PortalDashboard key={props.portal} {...props} />;
+    }
 
     return (
         <div className="mx-auto max-w-6xl space-y-6 pb-8">
-            <Head title={title} />
-            {props.view === 'home' ? (
-                <>
-                    <MockTestsBanner />
-                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-6">
-                        {(['parent', 'school'] as const).map((option) => (
-                            <PortalEntryCard
-                                key={option}
-                                portal={option}
-                                href={
-                                    option === portal ? props.portal_url : null
-                                }
-                            />
-                        ))}
-                    </div>
-                </>
-            ) : (
-                <>
-                    <header className="space-y-2">
-                        <Link
-                            href={props.home_url}
-                            className="flex min-h-10 w-fit items-center gap-2 rounded-md text-sm font-medium text-blue-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-blue-200"
-                        >
-                            <ArrowLeftIcon
-                                className="size-4"
-                                aria-hidden="true"
-                            />
-                            Back to Mock Tests
-                        </Link>
-                        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                            {title}
-                        </h1>
-                    </header>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        {props.students_url && (
-                            <PortalCard
-                                title={portals[portal].roster}
-                                description={
-                                    portal === 'parent'
-                                        ? 'Create or update your child’s login.'
-                                        : 'Add students and manage their logins.'
-                                }
-                                href={props.students_url}
-                                color="parent"
-                                icon={
-                                    portal === 'parent'
-                                        ? UserRoundIcon
-                                        : UsersRoundIcon
-                                }
-                            />
-                        )}
-                        {props.tests_url && (
-                            <PortalCard
-                                title="Tests"
-                                description="Choose a curriculum and set up a chapter test."
-                                href={props.tests_url}
-                                color="school"
-                                icon={ClipboardListIcon}
-                            />
-                        )}
-                    </div>
-                </>
-            )}
+            <Head title="Mock Tests" />
+            <MockTestsBanner />
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-6">
+                {(['parent', 'school'] as const).map((option) => (
+                    <PortalEntryCard
+                        key={option}
+                        portal={option}
+                        href={props.portal_urls[option] ?? null}
+                    />
+                ))}
+            </div>
         </div>
     );
 }

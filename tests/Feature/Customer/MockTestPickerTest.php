@@ -5,6 +5,7 @@ use App\Enums\TeacherPermission;
 use App\Enums\UserType;
 use App\Models\Chapter;
 use App\Models\MockTestAttempt;
+use App\Models\MockTestStudent;
 use App\Models\Pattern;
 use App\Models\Question;
 use App\Models\QuestionType;
@@ -117,8 +118,8 @@ it('walks through the active catalogue with Mock Tests alone and selects a chapt
     $this->actingAs($this->customer);
     $this->get('/mock-tests')->assertInertia(fn (Assert $page) => $page
         ->component('customer/mock-tests/portal')
-        ->where('view', 'home')->where('portal', 'school')
-        ->where('portal_url', '/mock-tests/portal/school'));
+        ->where('view', 'home')->missing('portal_urls.parent')
+        ->where('portal_urls.school', '/mock-tests/portal/school'));
     $this->get('/mock-tests/portal/parent')->assertForbidden();
     $this->get('/mock-tests/portal/school')->assertInertia(fn (Assert $page) => $page
         ->component('customer/mock-tests/portal')->where('view', 'portal')
@@ -362,4 +363,29 @@ it('submits saved answers at the deadline and rejects late changes', function ()
         ->where('review.2.status', 'skipped')
         ->where('review.2.selected', null));
     expect($attempt->fresh()->submitted_at->toISOString())->toBe($attempt->expires_at->toISOString());
+});
+
+it('scopes practice history and setup to the selected child and class', function () {
+    mockAttemptQuestion($this->chapter);
+    $this->customer->update(['mock_test_parent' => true]);
+    $this->actingAs($this->customer);
+    foreach (['Alex', 'Ali'] as $name) {
+        $this->post('/mock-tests/students', ['name' => $name, 'class_id' => $this->grade->id, 'password' => '123456'])->assertRedirect();
+    }
+    [$child, $other] = MockTestStudent::orderBy('id')->get();
+    $this->get("/mock-tests/tests?child=$child->id&curriculum={$this->curriculum->id}")
+        ->assertInertia(fn (Assert $page) => $page->where('stage', 'subject')->where('child_name', 'Alex'));
+    $this->get('/mock-tests/tests?child=999999')->assertNotFound();
+    $start = "/mock-tests/chapters/{$this->chapter->id}/attempts?child=$child->id";
+    $this->get("{$this->path}&chapter={$this->chapter->id}&child=$child->id")
+        ->assertInertia(fn (Assert $page) => $page->where('start_url', $start));
+    $this->post($start, ['start_token' => (string) Str::uuid(), 'student_name' => 'Other', 'question_count' => 1, 'mode' => 'practice'])->assertRedirect();
+    $attempt = MockTestAttempt::sole();
+    expect($attempt->student_name)->toBe('Alex');
+    $this->get("/mock-tests/portal/parent?child=$other->id")->assertInertia(fn (Assert $page) => $page->where('stats.total', 0));
+    $this->get("/mock-tests/portal/parent?child=$child->id")->assertInertia(fn (Assert $page) => $page
+        ->where('stats.pending', 1)->where('history.data.0.total', 1)->missing('history.data.0.questions'));
+    $this->postJson("/mock-tests/attempts/$attempt->id/submit")->assertOk();
+    $this->get("/mock-tests/portal/parent?child=$child->id&tab=results")->assertInertia(fn (Assert $page) => $page
+        ->where('stats.completed', 1)->where('stats.average', 0)->where('history.data.0.score', 0));
 });

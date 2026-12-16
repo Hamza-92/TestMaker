@@ -8,6 +8,7 @@ import {
     UserRoundIcon,
 } from 'lucide-react';
 import { useState } from 'react';
+import { MockTestSelect } from '@/components/mock-test-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -39,6 +40,7 @@ interface QuestionSource {
 }
 
 interface SetupProps {
+    child_name: string | null;
     selection: Record<'curriculum' | 'class' | 'subject', { name: string }>;
     chapter: {
         number: number | null;
@@ -56,11 +58,12 @@ export default function MockTestSetup({
     chapter,
     source_options: sources,
     chapters_url: chaptersUrl,
+    child_name: childName,
     start_url: startUrl,
     start_token: startToken,
     max_duration_minutes: maxDuration,
 }: SetupProps) {
-    const [studentName, setStudentName] = useState('');
+    const [studentName, setStudentName] = useState(childName ?? '');
     const [source, setSource] = useState('');
     const [mode, setMode] = useState<(typeof modes)[number]['value']>('timed');
     const [countChoice, setCountChoice] = useState<number | 'all'>(
@@ -142,6 +145,7 @@ export default function MockTestSetup({
                                 </span>
                                 <Input
                                     name="student_name"
+                                    readOnly={!!childName}
                                     autoComplete="section-student name"
                                     placeholder="Full name"
                                     dir="auto"
@@ -205,35 +209,32 @@ export default function MockTestSetup({
                         </h2>
 
                         <div className="space-y-4">
-                            <label className="block max-w-sm space-y-1.5">
-                                <span className="block text-sm font-medium">
+                            <div className="max-w-sm space-y-1.5">
+                                <label
+                                    htmlFor="mock-question-source"
+                                    className="block text-sm font-medium"
+                                >
                                     Question source
-                                </span>
-                                <select
+                                </label>
+                                <MockTestSelect
+                                    id="mock-question-source"
+                                    label="Question source"
                                     name="question_source"
                                     value={source}
-                                    onChange={(event) =>
-                                        setSource(event.target.value)
-                                    }
-                                    className={cn(
-                                        'h-11 w-full rounded-md border border-input bg-background px-3 text-sm',
-                                        focusStyle,
-                                    )}
-                                >
-                                    <option value="">
-                                        All questions ({chapter.question_count})
-                                    </option>
-                                    {sources.map((option) => (
-                                        <option
-                                            key={option.value}
-                                            value={option.value}
-                                        >
-                                            {option.label} (
-                                            {option.question_count})
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
+                                    onChange={setSource}
+                                    className="data-[size=default]:h-11"
+                                    options={[
+                                        {
+                                            value: '',
+                                            label: `All questions (${chapter.question_count})`,
+                                        },
+                                        ...sources.map((option) => ({
+                                            value: option.value,
+                                            label: `${option.label} (${option.question_count})`,
+                                        })),
+                                    ]}
+                                />
+                            </div>
                             <fieldset className="min-w-0">
                                 <legend className="mb-2 text-sm font-medium">
                                     Number of questions

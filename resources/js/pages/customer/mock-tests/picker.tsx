@@ -96,7 +96,9 @@ function pickerHref(
 
     const query = params.toString();
 
-    return query ? `${pickerUrl}?${query}` : pickerUrl;
+    return query
+        ? `${pickerUrl}${pickerUrl.includes('?') ? '&' : '?'}${query}`
+        : pickerUrl;
 }
 
 export default function MockTestPicker({
@@ -105,17 +107,20 @@ export default function MockTestPicker({
     options,
     picker_url: pickerUrl,
     portal_url: portalUrl,
+    child_name: childName,
 }: {
     stage: Stage;
     selection: Selection;
     options: Option[];
     picker_url: string;
     portal_url: string;
+    child_name: string | null;
 }) {
     const stepIndex = steps.findIndex((step) => step.key === stage);
     const { label, icon: StageIcon } = steps[stepIndex];
     const isChapter = stage === 'chapter';
-    const previousStep = steps[stepIndex - 1];
+    const previousStep =
+        steps[stepIndex - (childName && stage === 'subject' ? 2 : 1)];
     const heading = useRef<HTMLHeadingElement>(null);
     const previousStage = useRef(stage);
 
@@ -158,6 +163,11 @@ export default function MockTestPicker({
                         Choose a {label.toLowerCase()}
                     </h1>
                     <p className="mt-1 text-sm text-muted-foreground">
+                        {childName && (
+                            <strong className="mr-2 break-words">
+                                {childName}
+                            </strong>
+                        )}
                         {descriptions[stage]}
                     </p>
                 </div>

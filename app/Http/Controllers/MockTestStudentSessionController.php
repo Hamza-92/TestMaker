@@ -31,7 +31,7 @@ class MockTestStudentSessionController extends Controller
         $guard = Auth::guard('student');
 
         if (strlen($credentials['password']) > 72 || str_contains($credentials['password'], "\0")
-            || ! $guard->attemptWhen($credentials, fn (MockTestStudent $student) => $student->owner?->isActive())) {
+            || ! $guard->attemptWhen($credentials, fn (MockTestStudent $student) => $student->is_active && $student->owner?->isActive())) {
             throw ValidationException::withMessages(['username' => 'Check your username and password.']);
         }
 

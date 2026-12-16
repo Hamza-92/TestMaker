@@ -40,31 +40,34 @@ beforeEach(function () {
     ];
 });
 
-it('allows a parent to create one child login and limits the parent portal to mock tests', function () {
+it('allows a parent to create multiple child logins and limits the parent portal to mock tests', function () {
     $parent = studentPortalOwner(parent: true);
     $this->actingAs($parent)->get('/dashboard')->assertRedirect('/mock-tests');
     $this->get('/mock-tests')->assertInertia(fn (Assert $page) => $page
-        ->component('customer/mock-tests/portal')->where('portal', 'parent')
-        ->where('portal_url', '/mock-tests/portal/parent'));
+        ->component('customer/mock-tests/portal')->missing('portal_urls.school')
+        ->where('portal_urls.parent', '/mock-tests/portal/parent'));
     $this->get('/mock-tests/portal/school')->assertForbidden();
     $this->get('/mock-tests/portal/parent')->assertInertia(fn (Assert $page) => $page
         ->where('students_url', $this->roster)->where('tests_url', '/mock-tests/tests'));
     $this->get('/papers/generate')->assertForbidden();
-    $this->post($this->roster, $this->profile)->assertRedirect($this->roster);
+    $this->post($this->roster, $this->profile)->assertRedirect('/mock-tests/portal/parent');
     $student = MockTestStudent::query()->sole();
 
     expect($student->username)->toMatch('/\Aahmadkhan\d{3}\z/')
         ->and(Hash::check($this->profile['password'], $student->password))->toBeTrue();
 
-    $this->get($this->roster)->assertInertia(fn (Assert $page) => $page
-        ->component('customer/mock-tests/students')
-        ->where('parent', true)->where('students.data.0.username', $student->username)
+    $this->get($this->roster)->assertRedirect('/mock-tests/portal/parent');
+    $this->get('/mock-tests/portal/parent')->assertInertia(fn (Assert $page) => $page
+        ->component('customer/mock-tests/portal')
+        ->where('portal', 'parent')->where('students.data.0.username', $student->username)
         ->where('portal_url', '/mock-tests/portal/parent')
         ->missing('students.data.0.password'));
 
     $this->post($this->roster, array_replace($this->profile, ['name' => 'Second Child']))
-        ->assertSessionHasErrors('name');
-    expect(MockTestStudent::count())->toBe(1);
+        ->assertRedirect('/mock-tests/portal/parent');
+    expect(MockTestStudent::count())->toBe(2);
+    $this->get('/mock-tests/portal/parent')->assertInertia(fn (Assert $page) => $page->has('students.data', 2));
+    $this->post($this->roster.'?portal=school', $this->profile)->assertForbidden();
 });
 
 it('lets a superadmin provision a paid parent account', function () {
@@ -82,10 +85,10 @@ it('limits password changes to the owning portal and teacher class access', func
     $school = studentPortalOwner();
     $otherSchool = studentPortalOwner();
     $studentData = $this->profile + ['section' => 'a', 'roll_number' => '07'];
-    $this->actingAs($school)->post($this->roster, $studentData)->assertRedirect($this->roster);
+    $this->actingAs($school)->post($this->roster, $studentData)->assertRedirect('/mock-tests/portal/school');
     $this->post($this->roster, $studentData)->assertSessionHasErrors('roll_number');
-    $this->post($this->roster, array_replace($studentData, ['roll_number' => '08']))->assertRedirect($this->roster);
-    $this->actingAs($otherSchool)->post($this->roster, $studentData)->assertRedirect($this->roster);
+    $this->post($this->roster, array_replace($studentData, ['roll_number' => '08']))->assertRedirect('/mock-tests/portal/school');
+    $this->actingAs($otherSchool)->post($this->roster, $studentData)->assertRedirect('/mock-tests/portal/school');
     $usernames = MockTestStudent::query()->pluck('username');
     expect($usernames->unique())->toHaveCount(3)
         ->and($usernames->every(fn (string $username) => preg_match('/\Aahmadkhan\d{3}\z/', $username) === 1))->toBeTrue();
@@ -105,7 +108,7 @@ it('limits password changes to the owning portal and teacher class access', func
     $this->get('/mock-tests/portal/school')->assertInertia(fn (Assert $page) => $page
         ->where('students_url', $this->roster)->where('tests_url', null));
     $this->get('/mock-tests/tests')->assertForbidden();
-    $this->get($this->roster)->assertInertia(fn (Assert $page) => $page->has('students.data', 0));
+    $this->get('/mock-tests/portal/school')->assertInertia(fn (Assert $page) => $page->has('students.data', 0));
     $this->put($passwordUrl, $reset)->assertNotFound();
     $this->post($this->roster, array_replace($studentData, ['roll_number' => '09']))
         ->assertSessionHasErrors('class_id');
@@ -113,7 +116,7 @@ it('limits password changes to the owning portal and teacher class access', func
     $teacher->update(['access_scope' => null, 'teacher_permissions' => [TeacherPermission::UseMockTests->value]]);
     $this->get($this->roster)->assertForbidden();
     $teacher->update(['teacher_permissions' => [TeacherPermission::ManageMockTestStudents->value]]);
-    $this->put($passwordUrl, $reset)->assertRedirect($this->roster);
+    $this->put($passwordUrl, $reset)->assertRedirect('/mock-tests/portal/school');
     expect(Hash::check($reset['password'], $student->fresh()->password))->toBeTrue();
 });
 
@@ -121,7 +124,7 @@ it('signs students in with a separate guard and revokes the student session on p
     $parent = studentPortalOwner(parent: true);
     $this->actingAs($parent)->post($this->roster, array_replace($this->profile, ['password' => '01234']))
         ->assertSessionHasErrors('password');
-    $this->post($this->roster, $this->profile)->assertRedirect($this->roster);
+    $this->post($this->roster, $this->profile)->assertRedirect('/mock-tests/portal/parent');
     $student = MockTestStudent::query()->sole();
     $credentials = ['username' => strtoupper($student->username), 'password' => $this->profile['password']];
 
@@ -132,7 +135,7 @@ it('signs students in with a separate guard and revokes the student session on p
 
     $this->put("$this->roster/{$student->id}/password", ['password' => '98765'])->assertSessionHasErrors('password');
     $password = '987654';
-    $this->put("$this->roster/{$student->id}/password", ['password' => $password])->assertRedirect($this->roster);
+    $this->put("$this->roster/{$student->id}/password", ['password' => $password])->assertRedirect('/mock-tests/portal/parent');
     Auth::forgetGuards();
     $this->get('/student/tests')->assertRedirect('/student/login');
     $this->from('/student/login')->post('/student/login', $credentials)->assertSessionHasErrors('username');
@@ -143,4 +146,52 @@ it('signs students in with a separate guard and revokes the student session on p
     $this->get('/student/tests')->assertOk();
     $this->post('/student/logout')->assertRedirect('/student/login');
     $this->get('/student/tests')->assertRedirect('/student/login');
+});
+
+it('keeps both preview rosters isolated and refuses production or ordinary access', function () {
+    $owner = studentPortalOwner();
+    $admin = User::factory()->create(['user_type' => UserType::SuperAdmin, 'status' => 'active']);
+    $this->actingAs($owner)->withSession(['impersonator_id' => $admin->id]);
+    $this->get('/mock-tests/portal/parent')->assertForbidden();
+    $this->withHeader('X-CSRF-TOKEN', csrf_token());
+    app()->instance('env', 'local');
+    try {
+        $this->get('/mock-tests')->assertInertia(fn (Assert $page) => $page->has('portal_urls', 2));
+        $this->post($this->roster.'?portal=parent', $this->profile)->assertRedirect('/mock-tests/portal/parent');
+        $child = MockTestStudent::sole();
+        $this->post($this->roster, $this->profile + ['section' => 'A', 'roll_number' => '12'])->assertRedirect();
+        $this->get('/mock-tests/portal/school')->assertInertia(fn (Assert $page) => $page
+            ->where('student_count', 1)->where('students.data.0.roll_number', '12'));
+        $this->get('/mock-tests/portal/parent')->assertInertia(fn (Assert $page) => $page
+            ->where('student_count', 1)->where('students.data.0.id', $child->id));
+        $this->put("$this->roster/{$child->id}/password", ['password' => '654321'])->assertNotFound();
+        $this->put("$this->roster/{$child->id}/status", ['is_active' => false])->assertNotFound();
+        $this->put("$this->roster/{$child->id}", $this->profile)->assertNotFound();
+        $this->get('/mock-tests/tests?portal=parent')->assertInertia(fn (Assert $page) => $page
+            ->where('portal_url', '/mock-tests/portal/parent')->where('picker_url', '/mock-tests/tests?portal=parent'));
+        $this->withSession(['impersonator_id' => $owner->id])->get('/mock-tests/portal/parent')->assertForbidden();
+    } finally {
+        app()->instance('env', 'testing');
+    }
+});
+
+it('filters the roster, keeps a stable username on edits and blocks inactive logins', function () {
+    $this->actingAs(studentPortalOwner());
+    $data = $this->profile + ['section' => 'a', 'roll_number' => '7'];
+    $this->post($this->roster, $data)->assertRedirect();
+    $student = MockTestStudent::sole();
+    $url = "$this->roster/{$student->id}";
+    $this->put($url, array_replace($data, ['name' => 'New Name', 'password' => 'ignored']))->assertRedirect();
+    $this->get('/mock-tests/portal/school?q=New&section=A')->assertInertia(fn (Assert $page) => $page
+        ->where('students.data.0.username', $student->username)->where('students.data.0.name', 'New Name'));
+    $this->get('/mock-tests/portal/school?section=B')->assertInertia(fn (Assert $page) => $page
+        ->where('student_count', 1)->where('students.total', 0));
+    $credentials = ['username' => $student->username, 'password' => '012345'];
+    $this->post('/student/login', $credentials)->assertRedirect('/student/tests');
+    $this->put("$url/status", ['is_active' => false])->assertRedirect();
+    Auth::forgetGuards();
+    $this->get('/student/tests')->assertRedirect('/student/login');
+    $this->post('/student/login', $credentials)->assertSessionHasErrors('username');
+    $this->put("$url/status", ['is_active' => true])->assertRedirect();
+    $this->post('/student/login', $credentials)->assertRedirect('/student/tests');
 });

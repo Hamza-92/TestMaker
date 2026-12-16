@@ -279,6 +279,8 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
             ->group(function () {
                 Route::get('/', [MockTestStudentController::class, 'index'])->name('index');
                 Route::post('/', [MockTestStudentController::class, 'store'])->name('store');
+                Route::put('{student}', [MockTestStudentController::class, 'update'])->whereNumber('student')->name('update');
+                Route::put('{student}/status', [MockTestStudentController::class, 'status'])->whereNumber('student')->name('status');
                 Route::put('{student}/password', [MockTestStudentController::class, 'resetPassword'])->whereNumber('student')->name('password.update');
             });
 

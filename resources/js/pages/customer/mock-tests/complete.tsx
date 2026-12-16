@@ -252,10 +252,12 @@ function ResultActions({
 export default function MockTestComplete({
     attempt,
     review,
+    portal_url: portalUrl,
     can_start_mock_tests,
 }: {
     attempt: CompletedAttempt;
     review: ResultAnswer[];
+    portal_url: string;
     can_start_mock_tests: boolean;
 }) {
     const card = useRef<HTMLElement>(null);
@@ -311,15 +313,11 @@ export default function MockTestComplete({
                 variant="ghost"
                 className="min-h-11 px-0 text-blue-800 dark:text-blue-200 print:hidden"
             >
-                <Link
-                    href={
-                        can_start_mock_tests
-                            ? '/mock-tests/tests'
-                            : '/dashboard'
-                    }
-                >
+                <Link href={can_start_mock_tests ? portalUrl : '/dashboard'}>
                     <ArrowLeftIcon aria-hidden="true" />
-                    {can_start_mock_tests ? 'More tests' : 'Back to dashboard'}
+                    {can_start_mock_tests
+                        ? 'Back to portal'
+                        : 'Back to dashboard'}
                 </Link>
             </Button>
 

@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Customer;
 
-use App\Enums\TeacherPermission;
 use App\Http\Controllers\Controller;
-use App\Models\User;
+use App\Models\MockTestAttempt;
+use App\Models\SchoolClass;
+use App\Support\AppUserAccess;
+use App\Support\MockTests\MockTestPortals;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -12,6 +15,8 @@ use Inertia\Response;
 
 class MockTestPortalController extends Controller
 {
+    public function __construct(private MockTestPortals $portals) {}
+
     public function index(Request $request): RedirectResponse|Response
     {
         $selection = $request->only(['curriculum', 'class', 'subject', 'chapter']);
@@ -19,35 +24,154 @@ class MockTestPortalController extends Controller
             return to_route('customer.mock-tests.tests.index', $selection);
         }
 
-        $portal = $this->portalFor($request->user());
+        $available = $this->portals->available();
+        abort_if(empty($available), 403);
 
         return Inertia::render('customer/mock-tests/portal', [
             'view' => 'home',
-            'portal' => $portal,
-            'portal_url' => route('customer.mock-tests.portal.show', $portal, false),
+            'portal_urls' => collect($available)->mapWithKeys(fn ($portal) => [
+                $portal => route('customer.mock-tests.portal.show', $portal, false),
+            ]),
         ]);
     }
 
     public function show(Request $request, string $portal): Response
     {
-        $user = $request->user();
-        abort_unless($portal === $this->portalFor($user), 403);
+        $this->portals->resolve($portal);
+        $actor = $request->user();
+        $parent = $portal === 'parent';
+        $manage = $this->portals->canManage();
+        $test = $this->portals->canTest();
+        $child = $this->portals->child($portal, false);
+        $parameters = $this->portals->parameters($portal);
+        if ($child) {
+            $parameters['child'] = $child->id;
+        }
 
-        return Inertia::render('customer/mock-tests/portal', [
+        $tab = match (true) {
+            ! $test => 'students',
+            $request->query('tab') === 'results' => 'results',
+            $request->query('tab') === 'pending' && $parent => 'pending',
+            $parent || ! $manage || $request->query('tab') === 'tests' => 'tests',
+            default => 'students',
+        };
+
+        $roster = $manage ? $this->portals->students($portal) : null;
+        $attempts = $test && $tab !== 'students' ? $this->attempts($request, $portal, $child?->id) : null;
+        $filters = [
+            'q' => mb_substr(trim($request->string('q')), 0, 100),
+            'class_id' => $request->integer('class_id') ?: null,
+            'section' => mb_substr(trim($request->string('section')), 0, 40),
+        ];
+
+        $props = [
             'view' => 'portal',
             'portal' => $portal,
+            'portal_url' => route('customer.mock-tests.portal.show', $portal, false),
             'home_url' => route('customer.mock-tests.index', absolute: false),
-            'students_url' => $user->isSchoolOwner() || $user->hasTeacherPermission(TeacherPermission::ManageMockTestStudents->value)
-                ? route('customer.mock-tests.students.index', absolute: false)
+            'school_name' => $parent ? null : $actor->schoolOwner()->school_name,
+            'students_url' => $manage ? route('customer.mock-tests.students.index', absolute: false) : null,
+            'tests_url' => $test && (! $child || ($child->is_active && $child->class_id))
+                ? route('customer.mock-tests.tests.index', $parameters, false) : null,
+            'child_id' => $child?->id,
+            'tab' => $tab,
+            'filters' => $filters,
+            // Live roster searches only request the filtered page and filters.
+            'student_count' => fn () => $roster?->count(),
+            'stats' => fn () => $test
+                ? $this->stats($attempts ?? $this->attempts($request, $portal, $child?->id))
                 : null,
-            'tests_url' => $user->isSchoolOwner() || $user->hasTeacherPermission(TeacherPermission::UseMockTests->value)
-                ? route('customer.mock-tests.tests.index', absolute: false)
-                : null,
-        ]);
+        ];
+
+        if ($roster) {
+            $props['classes'] = function () use ($actor) {
+                $classIds = AppUserAccess::resolve($actor)['ids']['class_access'];
+
+                return SchoolClass::query()->where('status', 1)
+                    ->when($classIds !== null, fn (Builder $query) => $query->whereIn('id', $classIds))
+                    ->ordered()->get(['id', 'name']);
+            };
+            if ($parent || $tab === 'students') {
+                $filtered = clone $roster;
+                if (! $parent) {
+                    $props['sections'] = fn () => (clone $roster)->distinct()->orderBy('section')->pluck('section');
+                    $filtered->when($filters['class_id'], fn ($query, $id) => $query->where('class_id', $id))
+                        ->when($filters['section'] !== '', fn ($query) => $query->where('section', $filters['section']))
+                        ->when($filters['q'] !== '', function ($query) use ($filters) {
+                            $term = '%'.$filters['q'].'%';
+                            $query->where(fn ($q) => $q->where('name', 'like', $term)
+                                ->orWhere('username', 'like', $term)->orWhere('roll_number', 'like', $term));
+                        });
+                }
+
+                $props['students'] = $filtered->select('id', 'class_id', 'name', 'username', 'section', 'roll_number', 'is_active')
+                    ->with('schoolClass:id,name')->orderBy('name')->orderBy('id')
+                    ->paginate(24, pageName: 'students_page')->withQueryString();
+            }
+        }
+
+        if ($attempts) {
+            $props['history'] = (clone $attempts)
+                ->when($tab === 'results', fn ($query) => $query->whereNotNull('submitted_at'))
+                ->when($tab === 'pending', fn ($query) => $query->whereNull('submitted_at'))
+                ->select('id', 'student_name', 'context', 'score', 'created_at', 'submitted_at', 'expires_at')
+                ->selectRaw($this->questionCount().' as question_count')
+                ->latest()->orderByDesc('id')->paginate(12)->withQueryString()
+                ->through(fn (MockTestAttempt $attempt) => [
+                    'url' => route('customer.mock-tests.attempts.show', $attempt, false),
+                    'student' => $attempt->student_name,
+                    'subject' => $attempt->context['subject'],
+                    'chapter' => $attempt->context['chapter_number'] ?? $attempt->context['chapter'],
+                    'class' => $attempt->context['class'],
+                    'date' => $attempt->created_at->toISOString(),
+                    'score' => $attempt->score,
+                    'total' => (int) $attempt->question_count,
+                    'expired' => $attempt->submitted_at === null && $attempt->expires_at?->isPast(),
+                ]);
+        }
+
+        return Inertia::render('customer/mock-tests/portal', $props);
     }
 
-    private function portalFor(User $user): string
+    private function attempts(Request $request, string $portal, ?int $childId): Builder
     {
-        return $user->schoolOwner()?->isMockTestParent() ? 'parent' : 'school';
+        $user = $request->user();
+        $attempts = MockTestAttempt::query()->where('user_id', $user->id)
+            ->where(function ($query) use ($portal) {
+                $query->where('context->portal', $portal);
+                if ($portal === $this->portals->primary()) {
+                    // Practice attempts created before portals belong to the original account.
+                    $query->orWhereNull('context->portal');
+                }
+            })
+            ->when($childId, fn ($query) => $query->where('context->student_id', $childId));
+
+        if ($user->isTeacher()) {
+            $access = AppUserAccess::resolve($user);
+            $allowed = (clone $attempts)->get(['id', 'context'])
+                ->filter(fn ($attempt) => $attempt->withinScope($access))->modelKeys();
+            $attempts->whereKey($allowed);
+        }
+
+        return $attempts;
+    }
+
+    private function questionCount(): string
+    {
+        return (new MockTestAttempt)->getConnection()->getDriverName() === 'sqlite'
+            ? 'json_array_length(questions)' : 'JSON_LENGTH(questions)';
+    }
+
+    private function stats(Builder $attempts): array
+    {
+        $row = $attempts->selectRaw('COUNT(*) as total, COUNT(submitted_at) as completed,
+            AVG(score * 100.0 / NULLIF('.$this->questionCount().', 0)) as average')->first();
+
+        return [
+            'total' => (int) $row->total,
+            'completed' => (int) $row->completed,
+            'pending' => $row->total - $row->completed,
+            'average' => $row->average !== null ? (int) round($row->average) : null,
+        ];
     }
 }

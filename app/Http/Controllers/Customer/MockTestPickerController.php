@@ -8,6 +8,7 @@ use App\Models\MockTestAttempt;
 use App\Models\Question;
 use App\Support\AppUserAccess;
 use App\Support\MockTests\MockTestCatalog;
+use App\Support\MockTests\MockTestPortals;
 use App\Support\Questions\QuestionSubmissionCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -17,7 +18,7 @@ use Inertia\Response;
 
 class MockTestPickerController extends Controller
 {
-    public function __invoke(Request $request, QuestionSubmissionCatalog $catalog, MockTestCatalog $mockTests): Response
+    public function __invoke(Request $request, QuestionSubmissionCatalog $catalog, MockTestCatalog $mockTests, MockTestPortals $portals): Response
     {
         $validator = Validator::make($request->query(), [
             'curriculum' => ['required_with:class,subject,chapter', 'integer', 'min:1'],
@@ -29,13 +30,22 @@ class MockTestPickerController extends Controller
 
         $user = $request->user();
         $access = AppUserAccess::resolve($user);
-        $portal = $user->schoolOwner()?->isMockTestParent() ? 'parent' : 'school';
+        $portal = $portals->resolve();
+        $child = $portals->child($portal);
+        $parameters = $portals->parameters($portal);
+        if ($child) {
+            $parameters['child'] = $child->id;
+        }
         $navigation = [
-            'picker_url' => route('customer.mock-tests.tests.index', absolute: false),
-            'portal_url' => route('customer.mock-tests.portal.show', $portal, false),
+            'picker_url' => route('customer.mock-tests.tests.index', $parameters, false),
+            'portal_url' => route('customer.mock-tests.portal.show', ['portal' => $portal, 'child' => $child?->id], false),
+            'child_name' => $child?->name,
         ];
 
         $scopes = collect($catalog->scopes($access, activeOnly: true));
+        if ($child) {
+            $scopes = $scopes->where('class_id', $child->class_id);
+        }
         $selection = [];
         $steps = [
             'curriculum' => ['pattern_id', 'pattern'],
@@ -45,6 +55,9 @@ class MockTestPickerController extends Controller
 
         foreach ($steps as $key => [$idField, $nameField]) {
             $id = $request->integer($key);
+            if ($key === 'class' && $child && ! $id) {
+                $id = (int) $child->class_id;
+            }
             if ($id === 0) {
                 return Inertia::render('customer/mock-tests/picker', [
                     ...$navigation,
@@ -101,10 +114,12 @@ class MockTestPickerController extends Controller
                         'question_count' => $sourceCounts[$value],
                     ])
                     ->values(),
-                'start_url' => route('customer.mock-tests.attempts.store', ['chapter' => $chapterId], false),
+                'child_name' => $child?->name,
+                'start_url' => route('customer.mock-tests.attempts.store', ['chapter' => $chapterId] + $parameters, false),
                 'start_token' => (string) Str::uuid(),
                 'max_duration_minutes' => MockTestAttempt::MAX_DURATION_MINUTES,
                 'chapters_url' => route('customer.mock-tests.tests.index', [
+                    ...$parameters,
                     'curriculum' => $curriculum,
                     'class' => $class,
                     'subject' => $subject,

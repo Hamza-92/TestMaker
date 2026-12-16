@@ -7,11 +7,16 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
-#[Fillable(['owner_id', 'class_id', 'name', 'username', 'password', 'section', 'roll_number'])]
+#[Fillable(['owner_id', 'portal', 'class_id', 'name', 'username', 'password', 'section', 'roll_number', 'is_active'])]
 #[Hidden(['password'])]
 class MockTestStudent extends Authenticatable
 {
     protected $rememberTokenName = '';
+
+    protected function casts(): array
+    {
+        return ['is_active' => 'boolean'];
+    }
 
     public function schoolClass(): BelongsTo
     {

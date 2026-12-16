@@ -5,53 +5,33 @@ namespace App\Http\Controllers\Customer;
 use App\Http\Controllers\Controller;
 use App\Models\MockTestStudent;
 use App\Models\SchoolClass;
-use App\Models\User;
 use App\Support\AppUserAccess;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\MockTests\MockTestPortals;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Inertia\Inertia;
-use Inertia\Response;
 
 class MockTestStudentController extends Controller
 {
-    public function index(Request $request): Response
-    {
-        $actor = $request->user();
-        $owner = $actor->schoolOwner();
-        $classIds = AppUserAccess::resolve($actor)['ids']['class_access'];
-        $parent = $owner->isMockTestParent();
-        $students = $this->students($owner, $actor->isTeacher() ? $classIds : null)
-            ->select('id', 'class_id', 'name', 'username', 'section', 'roll_number')
-            ->with('schoolClass:id,name')
-            ->orderBy('name')->orderBy('id')->paginate(30);
+    public function __construct(private MockTestPortals $portals) {}
 
-        return Inertia::render('customer/mock-tests/students', [
-            'parent' => $parent,
-            'portal_url' => route('customer.mock-tests.portal.show', $parent ? 'parent' : 'school', false),
-            'classes' => SchoolClass::query()->where('status', 1)
-                ->when($classIds !== null, fn (Builder $query) => $query->whereIn('id', $classIds))
-                ->ordered()->get(['id', 'name']),
-            'students' => $students,
-        ]);
+    public function index(): RedirectResponse
+    {
+        return to_route('customer.mock-tests.portal.show', $this->portals->resolve());
     }
 
-    public function store(Request $request): RedirectResponse
+    private function profile(Request $request, string $portal, bool $creating): array
     {
-        $actor = $request->user();
-        $owner = $actor->schoolOwner();
-        $parent = $owner->isMockTestParent();
-        $classIds = AppUserAccess::resolve($actor)['ids']['class_access'];
+        $parent = $portal === 'parent';
+        $classIds = AppUserAccess::resolve($request->user())['ids']['class_access'];
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'password' => $this->passwordRules(),
+            ...($creating ? ['password' => $this->passwordRules()] : []),
             'class_id' => [
                 'required', 'integer',
                 Rule::exists(SchoolClass::class, 'id')->where('status', 1),
@@ -64,6 +44,14 @@ class MockTestStudentController extends Controller
         if (! $parent) {
             $data['section'] = Str::upper($data['section']);
         }
+
+        return $data;
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $portal = $this->portals->resolve();
+        $data = $this->profile($request, $portal, true);
         $data['password'] = Hash::make($data['password']);
 
         $base = substr(Str::slug($data['name'], ''), 0, 37) ?: 'student';
@@ -78,20 +66,15 @@ class MockTestStudentController extends Controller
             }
 
             try {
-                DB::transaction(function () use ($owner, $parent, $data, $username): void {
-                    if ($parent) {
-                        User::query()->whereKey($owner->id)->lockForUpdate()->firstOrFail();
-                        if ($this->students($owner, null)->exists()) {
-                            throw ValidationException::withMessages(['name' => 'This parent account already has a child login.']);
-                        }
-                    }
+                MockTestStudent::create($data + [
+                    'owner_id' => $request->user()->schoolOwner()->id,
+                    'portal' => $portal,
+                    'username' => $username,
+                ]);
 
-                    MockTestStudent::create($data + ['owner_id' => $owner->id, 'username' => $username]);
-                });
-
-                return $this->saved("Student login created as {$username}.");
+                return $this->saved($portal, "Student login created as {$username}.");
             } catch (UniqueConstraintViolationException $exception) {
-                if (! $parent && $this->students($owner, $classIds)->where([
+                if ($portal === 'school' && $this->portals->students($portal)->where([
                     'class_id' => $data['class_id'],
                     'section' => $data['section'],
                     'roll_number' => $data['roll_number'],
@@ -108,22 +91,37 @@ class MockTestStudentController extends Controller
         throw ValidationException::withMessages(['name' => 'All usernames for this name are in use. Try using the student’s full name.']);
     }
 
+    public function update(Request $request, int $student): RedirectResponse
+    {
+        $portal = $this->portals->resolve();
+        $record = $this->portals->students($portal)->findOrFail($student);
+        $data = $this->profile($request, $portal, false);
+        try {
+            $record->update($data);
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['roll_number' => 'This roll number is already used in this section.']);
+        }
+
+        return $this->saved($portal, 'Profile updated.');
+    }
+
+    public function status(Request $request, int $student): RedirectResponse
+    {
+        $portal = $this->portals->resolve();
+        $record = $this->portals->students($portal)->findOrFail($student);
+        $record->update($request->validate(['is_active' => ['required', 'boolean']]));
+
+        return $this->saved($portal, $record->is_active ? 'Login activated.' : 'Login deactivated.');
+    }
+
     public function resetPassword(Request $request, int $student): RedirectResponse
     {
-        $actor = $request->user();
-        $classIds = $actor->isTeacher() ? AppUserAccess::resolve($actor)['ids']['class_access'] : null;
-        $record = $this->students($actor->schoolOwner(), $classIds)
-            ->findOrFail($student);
+        $portal = $this->portals->resolve();
+        $record = $this->portals->students($portal)->findOrFail($student);
         $data = $request->validate(['password' => $this->passwordRules()]);
         $record->update(['password' => Hash::make($data['password'])]);
 
-        return $this->saved('Student password updated.');
-    }
-
-    private function students(User $owner, ?array $classIds): Builder
-    {
-        return MockTestStudent::query()->where('owner_id', $owner->id)
-            ->when($classIds !== null, fn (Builder $query) => $query->whereIn('class_id', $classIds));
+        return $this->saved($portal, 'Student password updated.');
     }
 
     private function passwordRules(): array
@@ -135,8 +133,8 @@ class MockTestStudentController extends Controller
         }];
     }
 
-    private function saved(string $message): RedirectResponse
+    private function saved(string $portal, string $message): RedirectResponse
     {
-        return to_route('customer.mock-tests.students.index')->with('toast', ['type' => 'success', 'message' => $message]);
+        return to_route('customer.mock-tests.portal.show', $portal)->with('toast', ['type' => 'success', 'message' => $message]);
     }
 }

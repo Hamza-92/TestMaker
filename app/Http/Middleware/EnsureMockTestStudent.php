@@ -17,7 +17,7 @@ class EnsureMockTestStudent
         $student = $guard->user();
         $session = $request->session();
 
-        if ($student?->owner?->isActive()
+        if ($student?->is_active && $student->owner?->isActive()
             && hash_equals($guard->hashPasswordForCookie($student->getAuthPassword()), (string) $session->get(self::PASSWORD_KEY))) {
             $response = $next($request);
             $response->headers->set('Cache-Control', 'private, no-store');
