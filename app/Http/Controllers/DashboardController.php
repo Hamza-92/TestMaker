@@ -27,6 +27,10 @@ class DashboardController extends Controller
             ]);
         }
 
+        if ($user->isMockTestParent()) {
+            return redirect()->route('customer.mock-tests.index');
+        }
+
         if (QatAccess::only($user)) {
             return redirect()->route('customer.qat.index');
         }

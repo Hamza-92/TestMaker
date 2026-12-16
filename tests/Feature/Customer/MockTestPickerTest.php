@@ -41,7 +41,7 @@ beforeEach(function () {
 
     $this->chapter = Chapter::create($scope + ['name' => 'Algebra', 'name_ur' => 'الجبرا', 'chapter_number' => 1, 'status' => 1]);
     $this->emptyChapter = Chapter::create($scope + ['name' => 'Geometry', 'chapter_number' => 2, 'status' => 1]);
-    $this->path = "/mock-tests?curriculum={$this->curriculum->id}&class={$this->grade->id}&subject={$this->subject->id}";
+    $this->path = "/mock-tests/tests?curriculum={$this->curriculum->id}&class={$this->grade->id}&subject={$this->subject->id}";
 });
 
 function mockTestSubscription(User $customer): Subscription
@@ -67,6 +67,8 @@ it('requires a current mock tests add-on for the picker and direct attempt creat
     $this->get('/mock-tests')->assertForbidden()->assertInertia(fn (Assert $page) => $page
         ->component('customer/blocked')
         ->where('auth.school_context.allow_mock_tests', false));
+    $this->get('/mock-tests/portal/school')->assertForbidden();
+    $this->get('/mock-tests/tests')->assertForbidden();
     $this->postJson($start)->assertForbidden();
 
     $this->subscription->update(['allow_mock_tests' => true, 'started_at' => now()->addDay()]);
@@ -113,14 +115,26 @@ it('walks through the active catalogue with Mock Tests alone and selects a chapt
     ]);
 
     $this->actingAs($this->customer);
-    $this->get('/mock-tests')->assertOk()
+    $this->get('/mock-tests')->assertInertia(fn (Assert $page) => $page
+        ->component('customer/mock-tests/portal')
+        ->where('view', 'home')->where('portal', 'school')
+        ->where('portal_url', '/mock-tests/portal/school'));
+    $this->get('/mock-tests/portal/parent')->assertForbidden();
+    $this->get('/mock-tests/portal/school')->assertInertia(fn (Assert $page) => $page
+        ->component('customer/mock-tests/portal')->where('view', 'portal')
+        ->where('students_url', '/mock-tests/students')
+        ->where('tests_url', '/mock-tests/tests'));
+    $this->get('/mock-tests/tests')->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('customer/mock-tests/picker')
             ->where('stage', 'curriculum')->has('options', 1)
             ->where('auth.school_context.allow_mock_tests', true)
+            ->where('portal_url', '/mock-tests/portal/school')
             ->where('options.0.name', 'Federal'));
-    $this->get("/mock-tests?curriculum={$this->curriculum->id}")->assertOk()
+    $this->get("/mock-tests?curriculum={$this->curriculum->id}")
+        ->assertRedirect("/mock-tests/tests?curriculum={$this->curriculum->id}");
+    $this->get("/mock-tests/tests?curriculum={$this->curriculum->id}")->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('stage', 'class')->where('options.0.name', 'Class 9'));
-    $this->get("/mock-tests?curriculum={$this->curriculum->id}&class={$this->grade->id}")->assertOk()
+    $this->get("/mock-tests/tests?curriculum={$this->curriculum->id}&class={$this->grade->id}")->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('stage', 'subject')->where('options.0.name_ur', 'ریاضی'));
     $this->get($this->path)->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('stage', 'chapter')
@@ -140,7 +154,7 @@ it('walks through the active catalogue with Mock Tests alone and selects a chapt
             ->where('chapters_url', $this->path)
             ->missing('options'));
     $this->get("{$this->path}&chapter={$this->emptyChapter->id}")->assertNotFound();
-    $this->get("/mock-tests?class={$this->grade->id}")->assertNotFound();
+    $this->get("/mock-tests/tests?class={$this->grade->id}")->assertNotFound();
 });
 
 it('applies teacher permissions and rejects direct links outside their curriculum scope', function () {
@@ -170,7 +184,9 @@ it('applies teacher permissions and rejects direct links outside their curriculu
     $this->put($permissionUrl, $permissions)->assertRedirect(route('customer.teachers.index'));
 
     $teacher->refresh();
-    $this->actingAs($teacher)->get('/mock-tests')->assertOk()
+    $this->actingAs($teacher)->get('/mock-tests/portal/school')->assertInertia(fn (Assert $page) => $page
+        ->where('students_url', null)->where('tests_url', '/mock-tests/tests'));
+    $this->get('/mock-tests/tests')->assertOk()
         ->assertInertia(fn (Assert $page) => $page->has('options', 0));
     $this->get($this->path)->assertNotFound();
     $this->post("/mock-tests/chapters/{$this->chapter->id}/attempts")->assertNotFound();

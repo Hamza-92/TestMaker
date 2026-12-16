@@ -24,7 +24,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
     'school_name', 'logo',
     'user_type', 'school_id', 'status', 'account_type', 'created_by',
     'teacher_permissions', 'access_scope', 'teacher_expires_on',
-    'qat_trial_ends_on',
+    'qat_trial_ends_on', 'mock_test_parent',
 ])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
@@ -48,6 +48,7 @@ class User extends Authenticatable
             'qat_trial_ends_on' => 'date',
             'qat_trial_papers_used' => 'integer',
             'payment_hold_at' => 'datetime',
+            'mock_test_parent' => 'boolean',
         ];
     }
 
@@ -78,6 +79,11 @@ class User extends Authenticatable
     public function isSchoolOwner(): bool
     {
         return $this->isCustomer();
+    }
+
+    public function isMockTestParent(): bool
+    {
+        return $this->isCustomer() && $this->mock_test_parent;
     }
 
     public function isActive(): bool

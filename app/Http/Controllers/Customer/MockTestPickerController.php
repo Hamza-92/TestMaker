@@ -27,7 +27,13 @@ class MockTestPickerController extends Controller
         ]);
         abort_if($validator->fails(), 404);
 
-        $access = AppUserAccess::resolve($request->user());
+        $user = $request->user();
+        $access = AppUserAccess::resolve($user);
+        $portal = $user->schoolOwner()?->isMockTestParent() ? 'parent' : 'school';
+        $navigation = [
+            'picker_url' => route('customer.mock-tests.tests.index', absolute: false),
+            'portal_url' => route('customer.mock-tests.portal.show', $portal, false),
+        ];
 
         $scopes = collect($catalog->scopes($access, activeOnly: true));
         $selection = [];
@@ -41,6 +47,7 @@ class MockTestPickerController extends Controller
             $id = $request->integer($key);
             if ($id === 0) {
                 return Inertia::render('customer/mock-tests/picker', [
+                    ...$navigation,
                     'stage' => $key,
                     'selection' => (object) $selection,
                     'options' => $scopes->unique($idField)->map(fn ($scope) => [
@@ -97,7 +104,7 @@ class MockTestPickerController extends Controller
                 'start_url' => route('customer.mock-tests.attempts.store', ['chapter' => $chapterId], false),
                 'start_token' => (string) Str::uuid(),
                 'max_duration_minutes' => MockTestAttempt::MAX_DURATION_MINUTES,
-                'chapters_url' => route('customer.mock-tests.index', [
+                'chapters_url' => route('customer.mock-tests.tests.index', [
                     'curriculum' => $curriculum,
                     'class' => $class,
                     'subject' => $subject,
@@ -111,6 +118,7 @@ class MockTestPickerController extends Controller
         }
 
         return Inertia::render('customer/mock-tests/picker', [
+            ...$navigation,
             'stage' => 'chapter',
             'selection' => (object) $selection,
             'options' => $chapters->map(fn (Chapter $chapter) => [

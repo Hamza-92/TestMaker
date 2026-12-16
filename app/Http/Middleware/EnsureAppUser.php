@@ -17,6 +17,10 @@ class EnsureAppUser
             return redirect('/dashboard');
         }
 
+        if ($user->isMockTestParent() && ! $request->routeIs('customer.mock-tests.*', 'customer.profile', 'customer.profile.update')) {
+            abort(403);
+        }
+
         return $next($request);
     }
 }

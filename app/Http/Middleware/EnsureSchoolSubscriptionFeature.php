@@ -39,7 +39,9 @@ class EnsureSchoolSubscriptionFeature
         }
 
         $message = match (true) {
-            in_array('allow_mock_tests', $features, true) => 'Your school needs an active subscription with Mock Tests. Contact TestMaker to ask about access.',
+            in_array('allow_mock_tests', $features, true) => $user->isMockTestParent()
+                ? 'Your account needs an active subscription with Mock Tests. Contact TestMaker to ask about access.'
+                : 'Your school needs an active subscription with Mock Tests. Contact TestMaker to ask about access.',
             in_array('allow_qat_tests', $features, true) => 'Your current school subscription does not include QAT tests. Contact TestMaker to ask about access.',
             default => 'Your current school subscription does not include online MCQ tests. Contact TestMaker to ask about access.',
         };
@@ -54,8 +56,8 @@ class EnsureSchoolSubscriptionFeature
             'message' => $message,
             'contactSupport' => true,
             'primary' => [
-                'href' => '/dashboard',
-                'label' => 'Back to Dashboard',
+                'href' => $user->isMockTestParent() ? '/customer/profile' : '/dashboard',
+                'label' => $user->isMockTestParent() ? 'Go to Profile' : 'Back to Dashboard',
             ],
         ])->toResponse($request)->setStatusCode(403);
     }

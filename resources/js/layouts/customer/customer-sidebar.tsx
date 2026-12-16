@@ -41,6 +41,7 @@ interface SchoolContext {
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
     allow_mock_tests: boolean;
+    mock_test_parent?: boolean;
     allow_qat_tests: boolean;
     qat_only?: boolean;
     max_teachers: number | null;
@@ -92,7 +93,7 @@ const NAV_GROUPS: NavGroup[] = [
                 label: 'Mock Tests',
                 href: '/mock-tests',
                 icon: TargetIcon,
-                requires: 'use_mock_tests',
+                requiresAny: ['use_mock_tests', 'manage_mock_test_students'],
             },
             {
                 label: 'QAT Tests',
@@ -235,6 +236,7 @@ function SidebarContent({
     const schoolContext = page.props.auth.school_context ?? null;
     const isOwner = schoolContext?.is_owner ?? false;
     const qatOnly = schoolContext?.qat_only ?? false;
+    const mockTestParent = schoolContext?.mock_test_parent ?? false;
     const trialLocked = useQatTrial()?.locked ?? false;
     const qatItems =
         isOwner || teacherPermissions.includes('generate_papers')
@@ -251,6 +253,10 @@ function SidebarContent({
         }
 
         const items = group.items.filter((item) => {
+            if (mockTestParent && item.href !== '/mock-tests') {
+                return false;
+            }
+
             if (item.href === '/my-questions') {
                 return schoolContext?.can_submit_questions === true;
             }
@@ -393,7 +399,7 @@ function SidebarContent({
                             ),
                         )}
                     </div>
-                ) : (
+                ) : !mockTestParent ? (
                     <NavLink
                         href="/dashboard"
                         icon={LayoutDashboardIcon}
@@ -402,7 +408,7 @@ function SidebarContent({
                         active={activeHref === '/dashboard'}
                         onNavigate={onNavigate}
                     />
-                )}
+                ) : null}
 
                 {/* Groups */}
                 {!qatOnly &&
@@ -410,11 +416,11 @@ function SidebarContent({
                         <div key={group.title}>
                             {collapsed ? (
                                 <div className="mx-auto mb-2 h-px w-5 bg-white/10" />
-                            ) : (
+                            ) : !mockTestParent ? (
                                 <p className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-brand-200/50">
                                     {group.title}
                                 </p>
-                            )}
+                            ) : null}
                             <div className="space-y-0.5">
                                 {group.items.map((item) => (
                                     <NavLink

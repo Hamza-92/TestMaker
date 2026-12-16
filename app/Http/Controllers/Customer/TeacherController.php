@@ -364,6 +364,7 @@ class TeacherController extends Controller
 
         if ($subscription->allowsMockTests()) {
             $permissions[] = TeacherPermission::UseMockTests->value;
+            $permissions[] = TeacherPermission::ManageMockTestStudents->value;
         }
 
         return $permissions;

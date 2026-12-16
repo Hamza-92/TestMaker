@@ -28,6 +28,7 @@ interface FormData {
     password_confirmation: string;
     status: string;
     account_type: string;
+    mock_test_parent: boolean;
     qat_trial_ends_on: string;
     school_name: string;
     logo: File | null;
@@ -139,6 +140,7 @@ export default function AddCustomer({
         password_confirmation: '',
         status:                'active',
         account_type:          preferredAccountType,
+        mock_test_parent: false,
         qat_trial_ends_on: '',
         school_name:           '',
         logo:                  null,
@@ -314,6 +316,32 @@ export default function AddCustomer({
                                 </Select>
                             </Field>
                         </FieldGroup>
+                        {data.account_type === 'paid' && (
+                            <Field
+                                label="Mock Tests portal"
+                                error={errors.mock_test_parent}
+                            >
+                                <Select
+                                    value={
+                                        data.mock_test_parent ? 'parent' : 'school'
+                                    }
+                                    onValueChange={(value) =>
+                                        setData('mock_test_parent', value === 'parent')
+                                    }
+                                >
+                                    <SelectTrigger
+                                        aria-label="Mock Tests portal"
+                                        className="w-full"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="school">School</SelectItem>
+                                        <SelectItem value="parent">Parent</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </Field>
+                        )}
                         {data.account_type === 'trial' && (
                             <Field
                                 label="QAT-only trial expiry"

@@ -312,7 +312,11 @@ export default function MockTestComplete({
                 className="min-h-11 px-0 text-blue-800 dark:text-blue-200 print:hidden"
             >
                 <Link
-                    href={can_start_mock_tests ? '/mock-tests' : '/dashboard'}
+                    href={
+                        can_start_mock_tests
+                            ? '/mock-tests/tests'
+                            : '/dashboard'
+                    }
                 >
                     <ArrowLeftIcon aria-hidden="true" />
                     {can_start_mock_tests ? 'More tests' : 'Back to dashboard'}

@@ -100,5 +100,15 @@ class FortifyServiceProvider extends ServiceProvider
 
             return Limit::perMinute(5)->by($throttleKey);
         });
+
+        RateLimiter::for('student-login', function (Request $request) {
+            $username = $request->input('username');
+            $identifier = is_string($username) ? Str::lower(trim($username)) : '';
+
+            return [
+                Limit::perMinute(5)->by('username:'.hash('sha256', $identifier)),
+                Limit::perMinute(120)->by('ip:'.$request->ip()),
+            ];
+        });
     }
 }
