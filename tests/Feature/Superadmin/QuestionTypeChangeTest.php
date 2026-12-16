@@ -2,6 +2,7 @@
 
 use App\Enums\UserType;
 use App\Models\Chapter;
+use App\Models\CustomPaperLayout;
 use App\Models\Pattern;
 use App\Models\Question;
 use App\Models\QuestionType;
@@ -101,6 +102,16 @@ function makeTypeChangeQuestion(
         'source' => Question::SOURCE_EXERCISE,
         'status' => 1,
         'created_by' => $admin->id,
+    ]);
+}
+
+function makeTypeChangeLayout(array $context): CustomPaperLayout
+{
+    return CustomPaperLayout::create([
+        'pattern_id' => $context['pattern']->id,
+        'class_id' => $context['class']->id,
+        'subject_id' => $context['subject']->id,
+        'is_active' => true,
     ]);
 }
 
@@ -205,6 +216,14 @@ it('lists scoped types and replaces a type only inside that scope', function () 
     $insideOne = makeTypeChangeQuestion($admin, $scope['chapter'], $source, 'Inside one');
     $insideTwo = makeTypeChangeQuestion($admin, $scope['chapter'], $source, 'Inside two');
     $outside = makeTypeChangeQuestion($admin, $outsideScope['chapter'], $source, 'Outside');
+    $layoutItem = makeTypeChangeLayout($scope)->sections()->create(['sort_order' => 2])->items()->create([
+        'question_type_id' => $source->id,
+        'sort_order' => 4,
+    ]);
+    $outsideItem = makeTypeChangeLayout($outsideScope)->sections()->create(['sort_order' => 2])->items()->create([
+        'question_type_id' => $source->id,
+        'sort_order' => 0,
+    ]);
     $params = [
         'pattern_id' => $scope['pattern']->id,
         'class_id' => $scope['class']->id,
@@ -232,5 +251,45 @@ it('lists scoped types and replaces a type only inside that scope', function () 
 
     expect($insideOne->refresh()->question_type_id)->toBe($target->id)
         ->and($insideTwo->refresh()->question_type_id)->toBe($target->id)
-        ->and($outside->refresh()->question_type_id)->toBe($source->id);
+        ->and($outside->refresh()->question_type_id)->toBe($source->id)
+        ->and($layoutItem->refresh()->question_type_id)->toBe($target->id)
+        ->and($layoutItem->sort_order)->toBe(4)
+        ->and($outsideItem->refresh()->question_type_id)->toBe($source->id);
+
+    $this->get(route('superadmin.custom-paper-layouts', $params))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('questionTypes', 1)
+            ->where('questionTypes.0.id', $target->id)
+            ->where('layout.sections.0.items.0.question_type_id', $target->id));
+});
+
+it('keeps one layout item when the new type is already assigned', function () {
+    $admin = makeTypeChangeAdmin();
+    $scope = makeTypeChangeContext($admin, 'MergedLayout');
+    $source = makeTypeChangeQuestionType($admin, 'Application');
+    $target = makeTypeChangeQuestionType($admin, 'Write an application');
+    makeTypeChangeQuestion($admin, $scope['chapter'], $source, 'Old application question');
+    makeTypeChangeQuestion($admin, $scope['chapter'], $target, 'Existing application question');
+    $layout = makeTypeChangeLayout($scope);
+    $section = $layout->sections()->create(['sort_order' => 2]);
+    [$sourceItem, $targetItem] = $section->items()->createMany([
+        ['question_type_id' => $source->id, 'sort_order' => 0, 'shared_number_group' => 1, 'or_group' => 1],
+        ['question_type_id' => $target->id, 'sort_order' => 1, 'shared_number_group' => 1, 'or_group' => 1],
+    ])->all();
+    $params = $layout->only(['pattern_id', 'class_id', 'subject_id']);
+
+    $this->actingAs($admin)
+        ->patch(route('superadmin.question-types.change.update'), [
+            ...$params,
+            'source_question_type_id' => $source->id,
+            'question_type_id' => $target->id,
+        ])
+        ->assertRedirect(route('superadmin.question-types.change', $params))
+        ->assertSessionHasNoErrors();
+
+    $this->assertModelMissing($sourceItem);
+    expect($section->items()->sole()->id)->toBe($targetItem->id)
+        ->and($targetItem->refresh()->shared_number_group)->toBeNull()
+        ->and($targetItem->or_group)->toBeNull();
 });

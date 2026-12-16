@@ -6,6 +6,8 @@ use App\Enums\AuditEvent;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Superadmin\QuestionTypeUpsertRequest;
 use App\Models\AuditLog;
+use App\Models\CustomPaperLayout;
+use App\Models\CustomPaperLayoutItem;
 use App\Models\Pattern;
 use App\Models\Question;
 use App\Models\QuestionType;
@@ -89,17 +91,26 @@ class QuestionTypeController extends Controller
         $targetType = QuestionType::query()
             ->where('status', 1)
             ->findOrFail($validated['question_type_id']);
-        $changed = $changer->change(
-            Question::query()
-                ->where('question_type_id', $validated['source_question_type_id'])
-                ->whereIn('chapter_id', DB::table('chapters')
-                    ->where('pattern_id', $scope[0])
-                    ->where('class_id', $scope[1])
-                    ->where('subject_id', $scope[2])
-                    ->select('id')),
-            $targetType,
-            'question_type_id',
-        );
+        $sourceTypeId = (int) $validated['source_question_type_id'];
+        $changed = DB::transaction(function () use ($changer, $scope, $sourceTypeId, $targetType): int {
+            $changed = $changer->change(
+                Question::query()
+                    ->where('question_type_id', $sourceTypeId)
+                    ->whereIn('chapter_id', DB::table('chapters')
+                        ->where('pattern_id', $scope[0])
+                        ->where('class_id', $scope[1])
+                        ->where('subject_id', $scope[2])
+                        ->select('id')),
+                $targetType,
+                'question_type_id',
+            );
+
+            if (! $targetType->is_objective) {
+                $this->replaceCustomLayoutType($scope, $sourceTypeId, $targetType->id);
+            }
+
+            return $changed;
+        });
 
         return redirect()->route('superadmin.question-types.change', [
             'pattern_id' => $scope[0],
@@ -111,6 +122,48 @@ class QuestionTypeController extends Controller
                 ? '1 question type changed.'
                 : "{$changed} question types changed.",
         );
+    }
+
+    private function replaceCustomLayoutType(array $scope, int $sourceTypeId, int $targetTypeId): void
+    {
+        $layout = CustomPaperLayout::query()
+            ->where('pattern_id', $scope[0])
+            ->where('class_id', $scope[1])
+            ->where('subject_id', $scope[2])
+            ->lockForUpdate()
+            ->first();
+
+        if ($layout === null) {
+            return;
+        }
+
+        $items = CustomPaperLayoutItem::query()
+            ->whereIn('section_id', $layout->sections()->pluck('id'))
+            ->lockForUpdate()
+            ->get();
+        $source = $items->firstWhere('question_type_id', $sourceTypeId);
+
+        if ($source === null) {
+            return;
+        }
+
+        if (! $items->contains('question_type_id', $targetTypeId)) {
+            $source->update(['question_type_id' => $targetTypeId]);
+
+            return;
+        }
+
+        $source->delete();
+        foreach (['shared_number_group', 'or_group'] as $field) {
+            if ($source->{$field} === null) {
+                continue;
+            }
+
+            $remaining = $items->where('id', '!=', $source->id)->where($field, $source->{$field});
+            if ($remaining->count() === 1) {
+                $remaining->first()->update([$field => null]);
+            }
+        }
     }
 
     public function headings()
