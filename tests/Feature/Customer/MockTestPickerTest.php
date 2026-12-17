@@ -4,6 +4,7 @@ use App\Enums\AccountType;
 use App\Enums\TeacherPermission;
 use App\Enums\UserType;
 use App\Models\Chapter;
+use App\Models\Medium;
 use App\Models\MockTestAssignment;
 use App\Models\MockTestAttempt;
 use App\Models\MockTestStudent;
@@ -374,6 +375,34 @@ function assignmentInput($test): array
         'chapter' => $test->chapter->id, 'question_count' => 2, 'total_marks' => 15,
     ];
 }
+
+it('shows one subject name and keeps the chapter medium and paper order', function (
+    string $medium, string $subject, string $chapter, ?string $chapterUrdu
+) {
+    $scope = $this->chapter->only(['pattern_id', 'class_id', 'subject_id']);
+    DB::table('class_subjects')->where($scope)->update([
+        'medium_id' => Medium::firstOrCreate(['name' => $medium])->id,
+    ]);
+    $this->chapter->update(['group_name' => 'B', 'group_heading' => 'Second group']);
+    $first = Chapter::create($scope + [
+        'name' => 'Unit no.3: Numbers', 'chapter_number' => 3,
+        'group_name' => 'A', 'group_heading' => 'First group', 'status' => 1,
+    ]);
+    mockAttemptQuestion($this->chapter);
+    mockAttemptQuestion($first);
+    $this->actingAs($this->customer)->get('/mock-tests/tests/create')
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('scopes.0.subject', $subject)->missing('scopes.0.subject_ur'));
+    $this->getJson('/mock-tests/tests/chapters?'.http_build_query(assignmentInput($this)))
+        ->assertOk()->assertExactJson([
+            ['id' => $first->id, 'name' => 'Unit no.3: Numbers', 'name_ur' => null, 'count' => 1],
+            ['id' => $this->chapter->id, 'name' => $chapter, 'name_ur' => $chapterUrdu, 'count' => 1],
+        ]);
+})->with([
+    ['English', 'Mathematics', 'Algebra', null],
+    ['Urdu', 'ریاضی', 'الجبرا', null],
+    ['Both', 'Mathematics', 'Algebra', 'الجبرا'],
+]);
 
 it('assigns one shared test across sections, isolates students and scores one submission per login', function () {
     mockAttemptQuestion($this->chapter);

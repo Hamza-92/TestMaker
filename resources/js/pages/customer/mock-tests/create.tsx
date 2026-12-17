@@ -33,13 +33,12 @@ interface Scope {
     class_name: string;
     subject_id: number;
     subject: string;
-    subject_ur: string | null;
 }
 
 interface Chapter {
     id: number;
-    number: number | string | null;
     name: string;
+    name_ur: string | null;
     count: number;
 }
 interface Props {
@@ -95,13 +94,11 @@ function Field({
 
 function choices(
     rows: Scope[],
-    id: 'pattern_id' | 'class_id' | 'subject_id',
-    name: 'pattern' | 'class_name' | 'subject',
+    id: 'pattern_id' | 'class_id',
+    name: 'pattern' | 'class_name',
 ) {
     return Array.from(
-        new Map(
-            rows.map((s) => [String(s[id]), s[name] || s.subject_ur || '']),
-        ),
+        new Map(rows.map((s) => [String(s[id]), s[name]])),
         ([value, label]) => ({ value, label }),
     );
 }
@@ -425,11 +422,10 @@ export default function CreateTest({
                                     value={data.subject}
                                     required
                                     disabled={!subjects.length}
-                                    options={choices(
-                                        subjects,
-                                        'subject_id',
-                                        'subject',
-                                    )}
+                                    options={subjects.map((s) => ({
+                                        value: String(s.subject_id),
+                                        label: s.subject,
+                                    }))}
                                     onChange={(subject) =>
                                         changeScope({ subject })
                                     }
@@ -470,10 +466,8 @@ export default function CreateTest({
                                     }
                                     options={(chapters ?? []).map((c) => ({
                                         value: String(c.id),
-                                        label:
-                                            (c.number != null
-                                                ? 'Ch. ' + c.number + ' · '
-                                                : '') + c.name,
+                                        label: c.name,
+                                        urdu: c.name_ur,
                                     }))}
                                     onChange={(value) => {
                                         const n = String(

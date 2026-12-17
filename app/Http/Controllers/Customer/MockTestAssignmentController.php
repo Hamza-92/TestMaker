@@ -10,6 +10,7 @@ use App\Support\AppUserAccess;
 use App\Support\MockTests\MockTestCatalog;
 use App\Support\MockTests\MockTestPortals;
 use App\Support\Questions\QuestionSubmissionCatalog;
+use App\Support\Questions\SubjectMediumResolver;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -28,6 +29,20 @@ class MockTestAssignmentController extends Controller
         private MockTestCatalog $questions,
     ) {}
 
+    /** @return array{string, ?string} Main label and optional Urdu translation. */
+    private function names(?string $english, ?string $urdu, ?string $medium): array
+    {
+        $plain = static fn (?string $name) => trim(html_entity_decode(strip_tags((string) $name), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $english = $plain($english);
+        $urdu = $plain($urdu);
+
+        if ($medium === 'Urdu' || $english === '') {
+            return [$urdu !== '' ? $urdu : $english, null];
+        }
+
+        return [$english, $medium === 'Both' && $urdu !== '' && $urdu !== $english ? $urdu : null];
+    }
+
     // Test creators without roster management access only receive section totals.
     private function recipients(int $ownerId, string $portal): Builder
     {
@@ -42,7 +57,11 @@ class MockTestAssignmentController extends Controller
         $child = $this->portals->child($portal);
         $actor = $request->user();
         $access = AppUserAccess::resolve($actor);
-        $scopes = collect($this->catalog->scopes($access, activeOnly: true));
+        $scopes = collect($this->catalog->scopes($access, activeOnly: true, withMedium: true));
+        foreach ($scopes as $scope) {
+            [$scope->subject] = $this->names($scope->subject, $scope->subject_ur, $scope->medium);
+            unset($scope->subject_ur);
+        }
         $students = $this->recipients($actor->schoolOwner()->id, $portal)
             ->whereIn('class_id', $scopes->pluck('class_id')->unique());
         $parameters = $this->portals->parameters($portal);
@@ -87,11 +106,17 @@ class MockTestAssignmentController extends Controller
             $counts[$question->chapter_id] = ($counts[$question->chapter_id] ?? 0) + 1;
         }
 
+        $medium = SubjectMediumResolver::resolve($board, $class, $subject);
+
+        // Keep Generate Paper's group and chapter ordering without adding group or number labels.
         return response()->json($chapters->filter(fn ($chapter) => isset($counts[$chapter->id]))
-            ->map(fn ($chapter) => [
-                'id' => $chapter->id, 'number' => $chapter->chapter_number,
-                'name' => $chapter->name ?: $chapter->name_ur, 'count' => $counts[$chapter->id],
-            ])->values());
+            ->map(function ($chapter) use ($medium, $counts) {
+                [$name, $urdu] = $this->names($chapter->name, $chapter->name_ur, $medium);
+
+                return [
+                    'id' => $chapter->id, 'name' => $name, 'name_ur' => $urdu, 'count' => $counts[$chapter->id],
+                ];
+            })->values());
     }
 
     public function store(Request $request): RedirectResponse
@@ -119,11 +144,14 @@ class MockTestAssignmentController extends Controller
             ->when($section !== null, fn ($query) => $query->where('section', $section));
         $count = (int) $data['question_count'];
         $questions = $this->questions->sample($chapter->id, $board, $class, $subject, $access, $count);
+        $medium = SubjectMediumResolver::resolve($board, $class, $subject);
+        [$subjectName] = $this->names($chapter->subject->name_eng, $chapter->subject->name_ur, $medium);
+        $chapterNames = $this->names($chapter->name, $chapter->name_ur, $medium);
         $context = [
             'portal' => $portal, 'curriculum_id' => $board, 'class_id' => $class, 'subject_id' => $subject,
             'chapter_id' => $chapter->id, 'curriculum' => $chapter->pattern->name,
-            'class' => $chapter->schoolClass->name, 'subject' => $chapter->subject->name_eng ?: $chapter->subject->name_ur,
-            'chapter' => $chapter->name ?: $chapter->name_ur, 'chapter_ur' => $chapter->name_ur,
+            'class' => $chapter->schoolClass->name, 'subject' => $subjectName,
+            'chapter' => implode(' / ', array_filter($chapterNames)), 'chapter_ur' => $chapter->name_ur,
             'chapter_number' => $chapter->chapter_number, 'section' => $section, 'total_marks' => (int) $data['total_marks'],
         ];
         $assigned = DB::transaction(function () use ($students, $request, $data, $owner, $questions, $context, $count, $parent) {

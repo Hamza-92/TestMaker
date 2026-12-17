@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 
 interface Props {
     label: string;
-    options: { value: string; label: string }[];
+    options: { value: string; label: string; urdu?: string | null }[];
     icon?: LucideIcon;
     id?: string;
     name?: string;
@@ -71,28 +71,48 @@ export function MockTestSelect({
                     align="start"
                     avoidCollisions
                     collisionPadding={10}
-                    className="z-[100] max-h-[min(18rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] rounded-xl border-slate-200 bg-white p-0.5 text-slate-700 shadow-xl shadow-brand-950/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    className="mock-test-options z-[100] max-h-[min(18rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] rounded-xl border-slate-200 bg-white p-0.5 text-slate-700 shadow-xl shadow-brand-950/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                     {options.map((option) => (
                         <SelectItem
                             key={option.value}
                             value={itemValue(option.value)}
-                            className="min-h-9 cursor-pointer rounded-lg py-2 pl-3 outline-none transition-colors focus:bg-brand-50 focus:text-brand-800 data-[state=checked]:bg-brand-100 data-[state=checked]:font-semibold data-[state=checked]:text-brand-800 dark:focus:bg-slate-800 dark:focus:text-white dark:data-[state=checked]:bg-brand-500/20 dark:data-[state=checked]:text-brand-200 [&>span:last-child]:break-all [&_svg]:!text-brand-600 dark:[&_svg]:!text-brand-300"
+                            textValue={[option.label, option.urdu]
+                                .filter(Boolean)
+                                .join(' ')}
+                            className="min-h-9 cursor-pointer rounded-lg py-2 pl-3 outline-none transition-colors focus:bg-brand-50 focus:text-brand-800 data-[state=checked]:bg-brand-100 data-[state=checked]:font-semibold data-[state=checked]:text-brand-800 dark:focus:bg-slate-800 dark:focus:text-white dark:data-[state=checked]:bg-brand-500/20 dark:data-[state=checked]:text-brand-200 [&>span:last-child]:min-w-0 [&>span:last-child]:flex-1 [&>span:last-child]:break-words [&_svg]:!text-brand-600 dark:[&_svg]:!text-brand-300"
                         >
-                            {/\p{Script=Arabic}/u.test(option.label) ? (
-                                <bdi
-                                    lang="ur"
-                                    className="truncate font-['Jameel_Noori_Nastaleeq',serif] text-lg/7 font-normal"
-                                >
-                                    {option.label}
-                                </bdi>
-                            ) : (
-                                option.label
+                            <OptionName text={option.label} />
+                            {option.urdu && (
+                                <OptionName text={option.urdu} urdu />
                             )}
                         </SelectItem>
                     ))}
                 </SelectContent>
             </Select>
         </>
+    );
+}
+
+function OptionName({
+    text,
+    urdu = /^[^\p{L}]*\p{Script=Arabic}/u.test(text),
+}: {
+    text: string;
+    urdu?: boolean;
+}) {
+    return (
+        <bdi
+            lang={urdu ? 'ur' : undefined}
+            dir={urdu ? 'rtl' : 'auto'}
+            title={text}
+            className={cn(
+                'min-w-0 [overflow-wrap:anywhere] [[data-slot=select-value]_&]:truncate',
+                urdu &&
+                    "ml-auto text-right text-lg/7 font-normal [font-family:'Jameel_Noori_Nastaleeq',serif]",
+            )}
+        >
+            {text}
+        </bdi>
     );
 }
