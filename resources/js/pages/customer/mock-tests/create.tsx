@@ -5,6 +5,7 @@ import {
     Building2Icon,
     CheckIcon,
     ClipboardCheckIcon,
+    Clock3Icon,
     GraduationCapIcon,
     LayersIcon,
     ListChecksIcon,
@@ -47,6 +48,7 @@ interface Props {
     chapters_url: string;
     store_url: string;
     token: string;
+    max_duration_minutes: number;
     scopes: Scope[];
     sections: { class_id: number; section: string; total: number }[];
     students: { id: number; name: string; class_id: number }[];
@@ -109,6 +111,7 @@ export default function CreateTest({
     chapters_url,
     store_url,
     token,
+    max_duration_minutes,
     scopes,
     sections,
     students,
@@ -128,6 +131,7 @@ export default function CreateTest({
         section: '',
         question_count: '',
         total_marks: '',
+        duration_minutes: '',
     });
     const { data, errors } = form;
     const child = students.find((s) => String(s.id) === data.student_id);
@@ -163,7 +167,11 @@ export default function CreateTest({
         count > 0 &&
         Number(data.question_count) > 0 &&
         Number(data.question_count) <= chapter.count &&
-        Number(data.total_marks) > 0;
+        Number(data.total_marks) > 0 &&
+        (!data.duration_minutes ||
+            (Number.isInteger(Number(data.duration_minutes)) &&
+                Number(data.duration_minutes) > 0 &&
+                Number(data.duration_minutes) <= max_duration_minutes));
     const selectClass = 'data-[size=default]:h-11';
     const inputClass =
         'h-11 rounded-xl border-slate-200 shadow-sm dark:border-slate-700';
@@ -537,7 +545,7 @@ export default function CreateTest({
                                 </Field>
                             )}
                         </div>
-                        <div className="grid gap-5 sm:grid-cols-2">
+                        <div className="grid gap-5 sm:grid-cols-3">
                             <Field
                                 id="questions"
                                 label="Number of questions"
@@ -599,6 +607,31 @@ export default function CreateTest({
                                     }}
                                 />
                             </Field>
+                            <Field
+                                id="duration"
+                                label="Time limit (minutes)"
+                                icon={Clock3Icon}
+                                color="text-violet-600"
+                                hint="Optional"
+                                error={errors.duration_minutes}
+                            >
+                                <Input
+                                    id="duration"
+                                    className={inputClass}
+                                    type="number"
+                                    min={1}
+                                    max={max_duration_minutes}
+                                    placeholder="Untimed"
+                                    value={data.duration_minutes}
+                                    onChange={(e) => {
+                                        form.clearErrors('duration_minutes');
+                                        form.setData(
+                                            'duration_minutes',
+                                            e.target.value,
+                                        );
+                                    }}
+                                />
+                            </Field>
                         </div>
                         <div
                             role="status"
@@ -619,6 +652,10 @@ export default function CreateTest({
                             </span>
                             <span className="min-w-0 break-words">
                                 {audience}
+                                {data.duration_minutes &&
+                                    ' · ' +
+                                        data.duration_minutes +
+                                        ' min per student'}
                             </span>
                         </div>
                         <div className="flex flex-wrap justify-end gap-3">

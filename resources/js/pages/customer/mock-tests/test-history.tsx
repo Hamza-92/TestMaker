@@ -29,6 +29,7 @@ export interface TestSummary {
     id: string;
     assigned: boolean;
     question_count: number;
+    duration_minutes: number | null;
     group: {
         section: string | null;
         students: number;
@@ -116,6 +117,10 @@ function TestInfo({ test }: { test: TestSummary }) {
                 <bdi>{audience}</bdi> · {test.class} · {test.question_count}{' '}
                 {test.question_count === 1 ? 'question' : 'questions'} ·{' '}
                 {test.total} {test.total === 1 ? 'mark' : 'marks'} ·{' '}
+                {test.assigned &&
+                    (test.duration_minutes
+                        ? test.duration_minutes + ' min · '
+                        : 'Untimed · ')}
                 {formatDate.format(new Date(test.date))}
             </span>
         </span>

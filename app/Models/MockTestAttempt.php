@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
 
 class MockTestAttempt extends Model
 {
@@ -39,6 +40,50 @@ class MockTestAttempt extends Model
         return $this->score === null ? null : (isset($this->context['total_marks'])
             ? round($this->score * $this->context['total_marks'] / $this->question_count, 2)
             : $this->score);
+    }
+
+    // A browser may close offline. Settle overdue tests before counting results.
+    public static function finishExpiredAssignments(Builder $scope): void
+    {
+        $due = (clone $scope)->whereNotNull('assignment_id')->whereNull('submitted_at')->where('expires_at', '<=', now());
+        self::finishPending($due);
+    }
+
+    public static function finishPending(Builder $scope): void
+    {
+        $ids = (clone $scope)->whereNull('submitted_at')->pluck('id');
+        foreach ($ids->chunk(50) as $batch) {
+            DB::transaction(function () use ($scope, $batch) {
+                $attempts = (clone $scope)->whereKey($batch->all())->whereNull('submitted_at')
+                    ->with('assignment')->orderBy('id')->lockForUpdate()->get();
+                foreach ($attempts as $attempt) {
+                    $attempt->finish();
+                }
+            });
+        }
+    }
+
+    public function finish(): void
+    {
+        if ($this->submitted_at !== null) {
+            return;
+        }
+
+        $questions = $this->questionSet();
+        $score = 0;
+        foreach ($this->answers as $number => $key) {
+            if (($questions[$number - 1]['correct_option_key'] ?? null) === $key) {
+                $score++;
+            }
+        }
+
+        $now = now();
+        $timedOut = $this->expires_at !== null && $this->expires_at->lte($now);
+        $this->update([
+            'score' => $score,
+            'timed_out' => $timedOut,
+            'submitted_at' => $timedOut ? $this->expires_at : $now,
+        ]);
     }
 
     public function withinScope(array $access): bool

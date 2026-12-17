@@ -118,6 +118,7 @@ Route::prefix('student')->name('student.')
         Route::middleware(EnsureMockTestStudent::class)->group(function () {
             Route::get('tests', [MockTestStudentSessionController::class, 'index'])->name('tests.index');
             Route::get('tests/{attempt}', [MockTestAttemptController::class, 'show'])->whereUuid('attempt')->name('tests.show');
+            Route::post('tests/{attempt}', [MockTestAttemptController::class, 'start'])->whereUuid('attempt')->name('tests.start');
             Route::put('tests/{attempt}/answers/{number}', [MockTestAttemptController::class, 'answer'])->whereUuid('attempt')->whereNumber('number')->name('tests.answer');
             Route::post('tests/{attempt}/submit', [MockTestAttemptController::class, 'submit'])->whereUuid('attempt')->name('tests.submit');
         });

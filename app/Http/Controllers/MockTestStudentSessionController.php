@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Middleware\EnsureMockTestStudent;
+use App\Models\MockTestAttempt;
 use App\Models\MockTestStudent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -49,6 +50,8 @@ class MockTestStudentSessionController extends Controller
         Inertia::encryptHistory();
 
         $assigned = $student->assignedAttempts();
+        // Returning to the dashboard also covers a missed pagehide request.
+        MockTestAttempt::finishPending((clone $assigned)->whereNotNull('context->started_at')->getQuery());
         $counts = (clone $assigned)->toBase()->selectRaw('COUNT(*) as total, COUNT(submitted_at) as submitted')->first();
         $status = match ($request->query('status')) {
             'pending' => 'pending',
@@ -74,17 +77,17 @@ class MockTestStudentSessionController extends Controller
             'submitted_test' => $request->session()->get('submitted_test'),
             'can_attempt' => $student->owner->schoolAllowsMockTests(),
             'tests' => $assigned
-                ->select('id', 'context', 'question_count', 'answers', 'submitted_at', 'created_at')
+                ->select('id', 'context', 'question_count', 'submitted_at', 'created_at')
                 ->orderByRaw('CASE WHEN submitted_at IS NULL THEN 0 ELSE 1 END')
                 ->orderByDesc('submitted_at')->latest('updated_at')->orderByDesc('id')
                 ->paginate(12)->appends(['status' => $status])->through(fn ($attempt) => [
-                    'url' => route('student.tests.show', $attempt, false),
+                    'url' => route('student.tests.start', $attempt, false),
                     'subject' => $attempt->context['subject'],
                     'chapter' => $attempt->context['chapter'],
                     'number' => $attempt->context['chapter_number'],
                     'questions' => $attempt->question_count,
                     'marks' => $attempt->context['total_marks'],
-                    'answered' => count($attempt->answers),
+                    'duration_minutes' => $attempt->context['duration_minutes'] ?? null,
                     'assigned_at' => $attempt->created_at->toISOString(),
                     'submitted_at' => $attempt->submitted_at?->toISOString(),
                     'submitted' => $attempt->submitted_at !== null,

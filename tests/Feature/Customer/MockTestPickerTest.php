@@ -471,19 +471,21 @@ it('assigns one shared test across sections, isolates students and scores one su
         ->has('tests.data', 1)->where('tests.data.0.marks', 15)->missing('tests.data.0.questions.0')->missing('auth')
         ->where('class_name', $this->grade->name)->where('section', 'A')
         ->where('counts.all', 1)->where('counts.pending', 1)->where('counts.submitted', 0)
-        ->where('tests.data.0.answered', 0)->missing('tests.data.0.answers')->missing('tests.data.0.score'));
+        ->where('tests.data.0.duration_minutes', null)->missing('tests.data.0.answers')->missing('tests.data.0.score'));
     $this->get("/student/tests/$two->id")->assertNotFound();
+    $this->post("/student/tests/$two->id")->assertNotFound();
     $this->postJson("/student/tests/$two->id/submit")->assertNotFound();
     $url = "/student/tests/$one->id";
-    $this->get($url)->assertInertia(fn (Assert $page) => $page
-        ->component('student/attempt')->has('questions', 2)->missing('questions.0.correct_option_key')
-        ->missing('attempt.parent_whatsapp')->missing('auth'));
-    $this->putJson("$url/answers/1", ['option_key' => '2'])->assertOk();
-    $this->get('/student/tests?status=pending')->assertInertia(fn (Assert $page) => $page
-        ->where('status', 'pending')->where('tests.data.0.answered', 1)->missing('tests.data.0.answers'));
-    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('attempt.answers.1', '2'));
-    $this->postJson("$url/submit")->assertOk();
     $this->get($url)->assertRedirect('/student/tests');
+    $this->putJson("$url/answers/1", ['option_key' => '2'])->assertStatus(409);
+    $this->postJson("$url/submit")->assertStatus(409);
+    $this->post($url)->assertInertia(fn (Assert $page) => $page
+        ->component('student/attempt')->has('questions', 2)->missing('questions.0.correct_option_key')
+        ->where('attempt.remaining_seconds', null)->missing('attempt.parent_whatsapp')->missing('auth'));
+    $this->putJson("$url/answers/1", ['option_key' => '2'])->assertOk();
+    $this->get($url)->assertRedirect('/student/tests');
+    expect($one->fresh()->submitted_at)->not->toBeNull()->and($one->fresh()->score)->toBe(1);
+    $this->post($url)->assertRedirect('/student/tests');
     $this->get('/student/tests')->assertInertia(fn (Assert $page) => $page
         ->where('submitted_test', $one->context['subject'])->where('counts.pending', 0)->where('counts.submitted', 1));
     $this->get('/student/tests?status=pending')->assertInertia(fn (Assert $page) => $page
@@ -520,6 +522,47 @@ it('assigns one shared test across sections, isolates students and scores one su
     $this->get($details)->assertInertia(fn (Assert $page) => $page->has('results.data', 2));
 });
 
+it('starts a separate clock on first opening and grades expired or abandoned assignments once', function () {
+    $this->freezeSecond();
+    mockAttemptQuestion($this->chapter);
+    mockAttemptQuestion($this->chapter);
+    $this->actingAs($this->customer);
+    foreach (['A', 'B'] as $section) {
+        $this->post('/mock-tests/students', [
+            'name' => 'Student '.$section, 'class_id' => $this->grade->id, 'section' => $section,
+            'roll_number' => '01', 'password' => '123456',
+        ])->assertSessionHasNoErrors();
+    }
+    $input = assignmentInput($this);
+    foreach ([0, -1, 1.5, 65536] as $minutes) {
+        $this->post('/mock-tests/tests', $input + ['duration_minutes' => $minutes])->assertSessionHasErrors('duration_minutes');
+    }
+    $this->post('/mock-tests/tests', $input + ['duration_minutes' => '5'])->assertSessionHasNoErrors();
+    [$first, $second] = MockTestStudent::orderBy('id')->get();
+    $one = $first->assignedAttempts()->sole();
+    $two = $second->assignedAttempts()->sole();
+    $this->travel(10)->minutes();
+    $this->post('/student/login', ['username' => $first->username, 'password' => '123456']);
+    $this->get('/student/tests')->assertInertia(fn (Assert $page) => $page->where('tests.data.0.duration_minutes', 5));
+    expect($one->fresh()->expires_at)->toBeNull();
+    $url = "/student/tests/$one->id";
+    $this->post($url)->assertInertia(fn (Assert $page) => $page->where('attempt.remaining_seconds', 300));
+    $this->putJson("$url/answers/1", ['option_key' => '2'])->assertOk();
+    $deadline = $one->fresh()->expires_at;
+    $this->travel(6)->minutes();
+    $this->get('/mock-tests/portal/school?tab=tests')->assertInertia(fn (Assert $page) => $page
+        ->where('history.data.0.duration_minutes', 5)->where('history.data.0.group.completed', 1));
+    $this->putJson("$url/answers/2", ['option_key' => '2'])->assertJsonPath('finished', true);
+    expect($one->fresh()->timed_out)->toBeTrue()->and($one->fresh()->submitted_at->equalTo($deadline))->toBeTrue()
+        ->and($one->fresh()->score)->toBe(1)->and($two->fresh()->expires_at)->toBeNull();
+    $this->post('/student/logout');
+    $this->post('/student/login', ['username' => $second->username, 'password' => '123456']);
+    $this->post("/student/tests/$two->id")->assertInertia(fn (Assert $page) => $page->where('attempt.remaining_seconds', 300));
+    $this->get('/student/tests')->assertInertia(fn (Assert $page) => $page->where('counts.submitted', 1));
+    $this->post("/student/tests/$two->id")->assertRedirect('/student/tests');
+    expect($two->fresh()->score)->toBe(0)->and($two->fresh()->timed_out)->toBeFalse();
+});
+
 it('restricts parent assignment to one selected active child and validates class, chapter and marks', function () {
     mockAttemptQuestion($this->chapter);
     $this->customer->update(['mock_test_parent' => true]);
@@ -534,6 +577,7 @@ it('restricts parent assignment to one selected active child and validates class
     $url = '/mock-tests/tests';
     $this->post($url, $input)->assertSessionHasErrors('student_id');
     $input['student_id'] = $child->id;
+    $input['duration_minutes'] = 15;
     $this->post($url, $input)->assertSessionHasErrors('question_count');
     $input['question_count'] = 1;
     $this->post($url, array_replace($input, ['total_marks' => 0]))->assertSessionHasErrors('total_marks');
@@ -550,7 +594,7 @@ it('restricts parent assignment to one selected active child and validates class
         ->where('history.data.0.group.completed', 0)->where('stats.pending', 1));
     $this->get("/mock-tests/portal/parent?test=$id&child=$other->id")->assertNotFound();
     $this->get("/mock-tests/portal/parent?test=$id&child=$child->id")->assertInertia(fn (Assert $page) => $page
-        ->where('test.student', 'Alex')->has('results.data', 1)->where('results.data.0.url', null)
+        ->where('test.student', 'Alex')->where('test.duration_minutes', 15)->has('results.data', 1)->where('results.data.0.url', null)
         ->where('results.data.0.answered', null)->missing('results.data.0.answers'));
     $attempt = $child->assignedAttempts()->sole();
     $attempt->update(['submitted_at' => now(), 'score' => 1, 'answers' => [1 => '2']]);

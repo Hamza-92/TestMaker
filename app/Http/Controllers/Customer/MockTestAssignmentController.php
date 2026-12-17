@@ -72,6 +72,7 @@ class MockTestAssignmentController extends Controller
             'chapters_url' => route('customer.mock-tests.tests.chapters', $parameters, false),
             'store_url' => route('customer.mock-tests.tests.store', $parameters, false),
             'token' => (string) Str::uuid(),
+            'max_duration_minutes' => MockTestAttempt::MAX_DURATION_MINUTES,
             'scopes' => $scopes,
             'child_id' => $child?->id,
             'students' => $parent ? $students->orderBy('name')->get(['id', 'name', 'class_id']) : [],
@@ -131,6 +132,7 @@ class MockTestAssignmentController extends Controller
             'section' => $parent ? ['prohibited'] : ['nullable', 'string', 'max:40'],
             'question_count' => ['required', 'integer', 'min:1'],
             'total_marks' => ['required', 'integer', 'min:1', 'max:2147483647'],
+            'duration_minutes' => ['nullable', 'integer', 'min:1', 'max:'.MockTestAttempt::MAX_DURATION_MINUTES],
         ]);
         $chapter = $this->catalog->activeChapters()->where([
             'pattern_id' => $board, 'class_id' => $class, 'subject_id' => $subject,
@@ -153,6 +155,7 @@ class MockTestAssignmentController extends Controller
             'class' => $chapter->schoolClass->name, 'subject' => $subjectName,
             'chapter' => implode(' / ', array_filter($chapterNames)), 'chapter_ur' => $chapter->name_ur,
             'chapter_number' => $chapter->chapter_number, 'section' => $section, 'total_marks' => (int) $data['total_marks'],
+            'duration_minutes' => isset($data['duration_minutes']) ? (int) $data['duration_minutes'] : null,
         ];
         $assigned = DB::transaction(function () use ($students, $request, $data, $owner, $questions, $context, $count, $parent) {
             $recipients = $students->orderBy('id')->lockForUpdate()->get(['id', 'name', 'parent_whatsapp']);

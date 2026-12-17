@@ -109,14 +109,32 @@ class MockTestAttemptController extends Controller
 
     public function show(Request $request, string $attempt): Response|RedirectResponse
     {
+        return $this->open($request, $attempt, false);
+    }
+
+    public function start(Request $request, string $attempt): Response|RedirectResponse
+    {
+        return $this->open($request, $attempt, true);
+    }
+
+    private function open(Request $request, string $attempt, bool $starting): Response|RedirectResponse
+    {
         $student = $request->routeIs('student.*');
         $canStartMockTests = $student || $request->user()->schoolAllowsMockTests();
-        $attempt = DB::transaction(function () use ($request, $attempt, $canStartMockTests) {
+        $attempt = DB::transaction(function () use ($request, $attempt, $canStartMockTests, $starting) {
             $record = $this->lockedAttempt($request, $attempt);
             abort_unless($canStartMockTests || $record->submitted_at !== null, 403, 'Your school needs an active subscription with Mock Tests.');
 
-            if ($record->expires_at?->lte(now())) {
-                $this->finish($record);
+            if ($starting && ! $record->submitted_at && ! isset($record->context['started_at'])) {
+                $start = now();
+                $minutes = $record->context['duration_minutes'] ?? null;
+                $record->update([
+                    'context' => $record->context + ['started_at' => $start->toISOString()],
+                    'expires_at' => $minutes ? $start->copy()->addMinutes($minutes) : null,
+                ]);
+            } elseif ($record->expires_at?->lte(now()) || ($record->assignment_id && isset($record->context['started_at']))) {
+                // Only the first confirmed start may render the assigned questions.
+                $record->finish();
             }
 
             return $record;
@@ -126,6 +144,9 @@ class MockTestAttemptController extends Controller
 
         if ($student && $attempt->submitted_at) {
             return to_route('student.tests.index')->with('submitted_test', $attempt->context['subject']);
+        }
+        if ($student && ! $starting) {
+            return to_route('student.tests.index');
         }
 
         $details = [
@@ -186,7 +207,7 @@ class MockTestAttemptController extends Controller
         return DB::transaction(function () use ($request, $attempt, $number) {
             $record = $this->lockedAttempt($request, $attempt);
             if ($record->expires_at?->lte(now())) {
-                $this->finish($record);
+                $record->finish();
             }
             if ($record->submitted_at !== null) {
                 return response()->json(['finished' => true]);
@@ -214,7 +235,7 @@ class MockTestAttemptController extends Controller
     {
         DB::transaction(function () use ($request, $attempt): void {
             $record = $this->lockedAttempt($request, $attempt);
-            $this->finish($record);
+            $record->finish();
         });
 
         return response()->json(['finished' => true]);
@@ -249,6 +270,9 @@ class MockTestAttemptController extends Controller
             $student = $request->user('student');
             $record = $student->assignedAttempts()->whereKey($attempt)->lockForUpdate()->firstOrFail();
             abort_unless($student->owner->schoolAllowsMockTests() || $record->submitted_at, 403);
+            if ($request->routeIs('student.tests.answer', 'student.tests.submit')) {
+                abort_unless($record->submitted_at || isset($record->context['started_at']), 409);
+            }
 
             return $record;
         }
@@ -280,28 +304,5 @@ class MockTestAttemptController extends Controller
         $scope = TeacherAccess::effectiveScope($teacher, $subscription, $maps);
 
         return ['scope' => $scope, 'ids' => SubscriptionAccess::summaryIds($scope, $maps)];
-    }
-
-    private function finish(MockTestAttempt $attempt): void
-    {
-        if ($attempt->submitted_at !== null) {
-            return;
-        }
-
-        $questions = $attempt->questionSet();
-        $score = 0;
-        foreach ($attempt->answers as $number => $key) {
-            if (($questions[$number - 1]['correct_option_key'] ?? null) === $key) {
-                $score++;
-            }
-        }
-
-        $now = now();
-        $timedOut = $attempt->expires_at !== null && $attempt->expires_at->lte($now);
-        $attempt->update([
-            'score' => $score,
-            'timed_out' => $timedOut,
-            'submitted_at' => $timedOut ? $attempt->expires_at : $now,
-        ]);
     }
 }

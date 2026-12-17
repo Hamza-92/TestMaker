@@ -4,13 +4,15 @@ import {
     ArrowRightIcon,
     CheckIcon,
     Clock3Icon,
+    LogOutIcon,
+    SquareCheckBigIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal } from '@/components/tm/modal';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { csrfHeaders } from './csrf';
-import { BilingualContent } from './mock-test-content';
+import { BilingualContent, urduFont } from './mock-test-content';
 
 type Answers = Record<number, string>;
 
@@ -34,6 +36,8 @@ interface Attempt {
         subject: string;
         chapter: string;
         chapter_ur: string | null;
+        chapter_number?: string | number | null;
+        total_marks?: number;
     };
     mode: 'timed' | 'practice' | 'assigned';
     answers: Answers;
@@ -142,11 +146,11 @@ export default function MockTestAttempt({
             return;
         }
 
-        const deadline = performance.now() + attempt.remaining_seconds * 1000;
+        const deadline = Date.now() + attempt.remaining_seconds * 1000;
         const interval = window.setInterval(() => {
             const remaining = Math.max(
                 0,
-                Math.ceil((deadline - performance.now()) / 1000),
+                Math.ceil((deadline - Date.now()) / 1000),
             );
             setTimeLeft(remaining);
 
@@ -189,57 +193,147 @@ export default function MockTestAttempt({
         void update('/submit', 'POST');
     }
 
+    function navigateTo(item: number) {
+        setNumber(item);
+
+        if (assigned) {
+            document
+                .getElementById('current-question')
+                ?.scrollIntoView({ block: 'nearest' });
+        }
+    }
+
     return (
         <div className="mx-auto max-w-6xl space-y-5 pb-8">
             <Head title="Mock Tests · In progress" />
 
-            <header
-                className={cn(
-                    'flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-brand-700 px-5 py-4 text-white sm:px-6',
-                    assigned &&
-                        'bg-gradient-to-r from-indigo-800 via-brand-700 to-brand-600 sm:py-6',
-                )}
-            >
-                <div className="min-w-0">
-                    <h1 className="text-xl font-semibold">
-                        {assigned ? (
-                            <bdi>{attempt.context.subject}</bdi>
-                        ) : attempt.mode !== 'practice' ? (
-                            'Mock test'
-                        ) : (
-                            'Untimed practice'
-                        )}
-                    </h1>
-                    <p className="mt-1 break-words text-sm text-blue-100">
-                        <bdi>{attempt.student_name}</bdi> ·{' '}
-                        <bdi>{attempt.context.class}</bdi>
-                        {!assigned && (
-                            <>
-                                {' '}
-                                · <bdi>{attempt.context.subject}</bdi>
-                            </>
-                        )}
-                    </p>
-                    <p
-                        dir="auto"
-                        className="mt-1 break-words text-left text-sm font-medium"
-                    >
-                        {attempt.context.chapter}
-                    </p>
-                </div>
-                {timeLeft !== null && (
-                    <div
-                        className={cn(
-                            'flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 font-semibold tabular-nums',
-                            timeLeft <= 60 && 'bg-amber-100 text-amber-950',
-                        )}
-                    >
-                        <Clock3Icon aria-hidden="true" className="size-4" />
-                        <span className="sr-only">Time remaining </span>
-                        {timerLabel(timeLeft)}
+            {assigned ? (
+                <>
+                    <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b bg-slate-50 py-3 dark:bg-slate-950">
+                        <div className="flex items-center gap-2 font-bold">
+                            <span className="grid size-9 place-items-center rounded-xl bg-brand-600 text-white">
+                                <SquareCheckBigIcon className="size-5" />
+                            </span>
+                            <span className="hidden sm:inline">TestMaker</span>
+                        </div>
+                        <div
+                            className={cn(
+                                'flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold tabular-nums',
+                                timeLeft !== null && timeLeft <= 60
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200',
+                            )}
+                        >
+                            <Clock3Icon className="size-4" />
+                            {timeLeft === null ? (
+                                'Untimed'
+                            ) : (
+                                <>
+                                    <span className="hidden sm:inline">
+                                        Time left
+                                    </span>
+                                    <span
+                                        role="timer"
+                                        aria-label="Time remaining"
+                                    >
+                                        {timerLabel(timeLeft)}
+                                    </span>
+                                </>
+                            )}
+                        </div>
+                        <Button
+                            variant="outline"
+                            disabled={saving}
+                            className="rounded-xl text-xs sm:text-sm"
+                            onClick={submit}
+                        >
+                            <LogOutIcon />
+                            Exit & submit
+                        </Button>
                     </div>
-                )}
-            </header>
+                    <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-brand-700 px-5 py-4 text-white sm:px-6 sm:py-5">
+                        <div className="min-w-0 flex-1 basis-64">
+                            <h1 className="text-xl font-bold sm:text-2xl">
+                                <bdi
+                                    className={cn(
+                                        /\p{Script=Arabic}/u.test(
+                                            attempt.context.subject,
+                                        ) && [urduFont, 'text-2xl'],
+                                    )}
+                                >
+                                    {attempt.context.subject}
+                                </bdi>
+                                {attempt.context.chapter_number != null && (
+                                    <span className="text-base font-medium text-blue-100">
+                                        {' '}
+                                        · Chapter{' '}
+                                        {attempt.context.chapter_number}
+                                    </span>
+                                )}
+                            </h1>
+                            <p
+                                className={cn(
+                                    'mt-1 break-words text-sm font-medium',
+                                    /\p{Script=Arabic}/u.test(
+                                        attempt.context.chapter,
+                                    ) && [urduFont, 'text-lg leading-loose'],
+                                )}
+                            >
+                                <bdi>{attempt.context.chapter}</bdi>
+                            </p>
+                        </div>
+                        <div className="min-w-0 break-words text-sm sm:text-right">
+                            <p className="font-semibold">
+                                <bdi>{attempt.student_name}</bdi> ·{' '}
+                                {attempt.context.class}
+                            </p>
+                            <p className="mt-1 text-blue-100">
+                                {questions.length}{' '}
+                                {questions.length === 1
+                                    ? 'question'
+                                    : 'questions'}{' '}
+                                · {attempt.context.total_marks}{' '}
+                                {attempt.context.total_marks === 1
+                                    ? 'mark'
+                                    : 'marks'}
+                            </p>
+                        </div>
+                    </header>
+                </>
+            ) : (
+                <header className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-brand-700 px-5 py-4 text-white sm:px-6">
+                    <div className="min-w-0">
+                        <h1 className="text-xl font-semibold">
+                            {attempt.mode !== 'practice'
+                                ? 'Mock test'
+                                : 'Untimed practice'}
+                        </h1>
+                        <p className="mt-1 break-words text-sm text-blue-100">
+                            <bdi>{attempt.student_name}</bdi> ·{' '}
+                            <bdi>{attempt.context.class}</bdi> ·{' '}
+                            <bdi>{attempt.context.subject}</bdi>
+                        </p>
+                        <p
+                            dir="auto"
+                            className="mt-1 break-words text-left text-sm font-medium"
+                        >
+                            {attempt.context.chapter}
+                        </p>
+                    </div>
+                    {timeLeft !== null && (
+                        <div
+                            className={cn(
+                                'flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 font-semibold tabular-nums',
+                                timeLeft <= 60 && 'bg-amber-100 text-amber-950',
+                            )}
+                        >
+                            <Clock3Icon aria-hidden="true" className="size-4" />
+                            <span className="sr-only">Time remaining </span>
+                            {timerLabel(timeLeft)}
+                        </div>
+                    )}
+                </header>
+            )}
 
             {error && (
                 <p
@@ -253,11 +347,19 @@ export default function MockTestAttempt({
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
                 <section
                     aria-labelledby="current-question"
-                    className="min-w-0 rounded-2xl border bg-card p-4 shadow-sm sm:p-6"
+                    className={cn(
+                        'min-w-0 rounded-2xl border bg-card p-4 shadow-sm sm:p-6',
+                        assigned &&
+                            'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900',
+                    )}
                 >
                     <h2
                         id="current-question"
-                        className="mb-3 text-sm font-semibold text-blue-800 dark:text-blue-200"
+                        className={cn(
+                            'mb-3 text-sm font-semibold text-blue-800 dark:text-blue-200',
+                            assigned &&
+                                'mb-5 inline-flex scroll-mt-24 rounded-lg bg-violet-100 px-3 py-2 text-violet-800 dark:bg-violet-400/15 dark:text-violet-200',
+                        )}
                     >
                         Question {number} of {questions.length}
                     </h2>
@@ -265,6 +367,7 @@ export default function MockTestAttempt({
                         english={question.prompt_en}
                         urdu={question.prompt_ur}
                         prompt
+                        sideBySide={assigned}
                     />
                     <div
                         role="group"
@@ -289,23 +392,32 @@ export default function MockTestAttempt({
                                     }
                                     className={cn(
                                         'flex min-h-12 min-w-0 items-start gap-3 rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-default',
+                                        assigned &&
+                                            'min-h-14 items-center px-4 py-3',
                                         selected
                                             ? 'border-blue-600 bg-blue-50 dark:border-blue-400 dark:bg-blue-400/10'
                                             : 'hover:bg-muted/50',
+                                        assigned &&
+                                            (selected
+                                                ? 'border-brand-600 bg-brand-50 ring-1 ring-brand-500/25'
+                                                : 'hover:border-brand-300 hover:bg-brand-50/60 dark:hover:bg-brand-400/10'),
                                         focusStyle,
                                     )}
                                 >
                                     <span
                                         className={cn(
                                             'flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-xs font-semibold',
+                                            assigned &&
+                                                'size-8 bg-indigo-50 text-indigo-800 dark:bg-indigo-400/15 dark:text-indigo-200',
                                             selected &&
-                                                'bg-brand-700 text-white',
+                                                'bg-brand-700 text-white dark:bg-brand-600 dark:text-white',
                                         )}
                                     >
                                         {option.label}
                                     </span>
                                     <span className="min-w-0 flex-1 pt-0.5">
                                         <BilingualContent
+                                            sideBySide={assigned}
                                             english={option.text_en}
                                             urdu={option.text_ur}
                                         />
@@ -324,7 +436,7 @@ export default function MockTestAttempt({
                         <Button
                             variant="outline"
                             disabled={number === 1 || saving}
-                            onClick={() => setNumber(number - 1)}
+                            onClick={() => navigateTo(number - 1)}
                         >
                             <ArrowLeftIcon aria-hidden="true" /> Previous
                         </Button>
@@ -340,20 +452,44 @@ export default function MockTestAttempt({
                                     )
                                 }
                             >
-                                Clear answer
+                                <span className="sm:hidden">Clear</span>
+                                <span className="hidden sm:inline">
+                                    Clear answer
+                                </span>
                             </Button>
                         )}
                         <Button
                             variant="outline"
-                            disabled={number === questions.length || saving}
-                            onClick={() => setNumber(number + 1)}
+                            className={
+                                assigned
+                                    ? 'border-brand-600 bg-brand-600 text-white hover:bg-brand-700 hover:text-white dark:bg-brand-600'
+                                    : undefined
+                            }
+                            disabled={
+                                (!assigned && number === questions.length) ||
+                                saving
+                            }
+                            onClick={() =>
+                                assigned && number === questions.length
+                                    ? submit()
+                                    : navigateTo(number + 1)
+                            }
                         >
-                            Next <ArrowRightIcon aria-hidden="true" />
+                            {assigned && number === questions.length
+                                ? 'Finish'
+                                : 'Next'}{' '}
+                            <ArrowRightIcon aria-hidden="true" />
                         </Button>
                     </div>
                 </section>
 
-                <aside className="space-y-4 rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
+                <aside
+                    className={cn(
+                        'space-y-4 rounded-2xl border bg-card p-4 shadow-sm sm:p-5',
+                        assigned &&
+                            'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900',
+                    )}
+                >
                     <div>
                         <h2 className="font-semibold">Question navigator</h2>
                         <p className="mt-1 text-sm text-muted-foreground">
@@ -393,7 +529,7 @@ export default function MockTestAttempt({
                                             ? ', answered'
                                             : ', unanswered')
                                     }
-                                    onClick={() => setNumber(item)}
+                                    onClick={() => navigateTo(item)}
                                     className={cn(
                                         'flex aspect-square items-center justify-center rounded-lg border text-sm font-semibold tabular-nums',
                                         number === item
@@ -412,7 +548,11 @@ export default function MockTestAttempt({
                     <Button
                         onClick={submit}
                         disabled={saving}
-                        className="min-h-11 w-full bg-brand-700 text-white hover:bg-brand-800"
+                        className={cn(
+                            'min-h-11 w-full bg-brand-700 text-white hover:bg-brand-800',
+                            assigned &&
+                                'rounded-xl bg-emerald-700 font-semibold hover:bg-emerald-800',
+                        )}
                     >
                         Submit test
                     </Button>

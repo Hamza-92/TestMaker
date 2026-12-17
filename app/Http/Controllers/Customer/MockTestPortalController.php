@@ -156,6 +156,7 @@ class MockTestPortalController extends Controller
             'class' => $row->context['class'],
             'date' => $row->created_at->toISOString(),
             'total' => $row->context['total_marks'] ?? (int) $row->question_count,
+            'duration_minutes' => $row->context['duration_minutes'] ?? null,
             'question_count' => (int) $row->question_count,
         ];
     }
@@ -254,6 +255,8 @@ class MockTestPortalController extends Controller
                 ->filter(fn ($attempt) => $attempt->withinScope($access))->modelKeys();
             $attempts->whereKey($allowed);
         }
+
+        MockTestAttempt::finishExpiredAssignments($attempts);
 
         return $attempts;
     }

@@ -1,15 +1,18 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowLeftIcon,
     ArrowRightIcon,
     BookOpenIcon,
     CheckCircle2Icon,
     ClipboardListIcon,
+    Clock3Icon,
     GraduationCapIcon,
     LogOutIcon,
     SquareCheckBigIcon,
     StarIcon,
 } from 'lucide-react';
+import { useState } from 'react';
+import { Modal } from '@/components/tm/modal';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { urduFont } from '@/pages/customer/mock-tests/mock-test-content';
@@ -21,7 +24,7 @@ interface Test {
     number: string | number | null;
     questions: number;
     marks: number;
-    answered: number;
+    duration_minutes: number | null;
     assigned_at: string;
     submitted: boolean;
     submitted_at: string | null;
@@ -85,13 +88,28 @@ function TestCard({
     canAttempt: boolean;
     accent: string;
 }) {
-    const started = test.answered > 0;
-    const ready = test.answered === test.questions;
-    const action = ready
-        ? 'Review & submit'
-        : started
-          ? 'Resume test'
-          : 'Start test';
+    const [confirming, setConfirming] = useState(false);
+    const [opening, setOpening] = useState(false);
+    const timing = test.duration_minutes
+        ? test.duration_minutes + ' min'
+        : 'Untimed';
+
+    function start() {
+        if (opening) {
+            return;
+        }
+
+        setOpening(true);
+        router.post(
+            test.url,
+            {},
+            {
+                replace: true,
+                preserveState: false,
+                onFinish: () => setOpening(false),
+            },
+        );
+    }
 
     return (
         <li className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
@@ -109,17 +127,11 @@ function TestCard({
                         'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold',
                         test.submitted
                             ? 'bg-emerald-100 text-emerald-800'
-                            : started
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-amber-100 text-amber-900',
+                            : 'bg-amber-100 text-amber-900',
                     )}
                 >
                     {test.submitted && <CheckCircle2Icon className="size-4" />}
-                    {test.submitted
-                        ? 'Submitted'
-                        : started
-                          ? 'In progress'
-                          : 'Not started'}
+                    {test.submitted ? 'Submitted' : 'Pending'}
                 </span>
             </div>
             <h3 className="mt-4 break-words text-lg font-bold">
@@ -144,6 +156,10 @@ function TestCard({
                     <StarIcon className="size-4 text-amber-500" />
                     {test.marks} {test.marks === 1 ? 'mark' : 'marks'}
                 </span>
+                <span className="inline-flex items-center gap-1.5">
+                    <Clock3Icon className="size-4 text-sky-600" />
+                    {timing}
+                </span>
             </div>
             <div className="border-t pt-4">
                 {test.submitted_at ? (
@@ -154,51 +170,85 @@ function TestCard({
                 ) : (
                     <>
                         <div className="mb-3 flex items-center justify-between gap-3 text-xs font-medium text-slate-500 dark:text-slate-300">
-                            {started ? (
-                                <>
-                                    <span className="shrink-0">
-                                        {test.answered} / {test.questions}{' '}
-                                        answered
-                                    </span>
-                                    <span className="h-1.5 grow overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
-                                        <span
-                                            className="block h-full rounded-full bg-brand-500"
-                                            style={{
-                                                width:
-                                                    (test.answered /
-                                                        test.questions) *
-                                                        100 +
-                                                    '%',
-                                            }}
-                                        />
-                                    </span>
-                                </>
-                            ) : (
-                                <>
-                                    Assigned{' '}
-                                    {date.format(new Date(test.assigned_at))}
-                                </>
-                            )}
+                            Assigned {date.format(new Date(test.assigned_at))}
                         </div>
                         {canAttempt ? (
-                            <Button
-                                className="h-11 w-full rounded-xl bg-brand-600 font-semibold text-white hover:bg-brand-700"
-                                asChild
-                            >
-                                <Link
-                                    href={test.url}
+                            <>
+                                <Button
+                                    type="button"
+                                    className="h-11 w-full rounded-xl bg-brand-600 font-semibold text-white hover:bg-brand-700"
                                     aria-label={
-                                        action +
-                                        ' · ' +
+                                        'Start test · ' +
                                         test.subject +
                                         ' · ' +
                                         test.chapter
                                     }
+                                    onClick={() => setConfirming(true)}
                                 >
-                                    {action}
-                                    <ArrowRightIcon />
-                                </Link>
-                            </Button>
+                                    Start test <ArrowRightIcon />
+                                </Button>
+                                <Modal
+                                    open={confirming}
+                                    onOpenChange={setConfirming}
+                                    title="Start this test?"
+                                    className="max-w-md"
+                                    footer={
+                                        <>
+                                            <Button
+                                                variant="outline"
+                                                disabled={opening}
+                                                onClick={() =>
+                                                    setConfirming(false)
+                                                }
+                                            >
+                                                Cancel
+                                            </Button>
+                                            <Button
+                                                disabled={opening}
+                                                onClick={start}
+                                                className="bg-brand-600 text-white hover:bg-brand-700"
+                                            >
+                                                {opening
+                                                    ? 'Starting…'
+                                                    : 'Start test'}{' '}
+                                                <ArrowRightIcon />
+                                            </Button>
+                                        </>
+                                    }
+                                >
+                                    <p className="font-bold">
+                                        <LocalName value={test.subject} />
+                                        {test.number != null &&
+                                            ' · Chapter ' + test.number}
+                                    </p>
+                                    <p className="mt-1 text-sm text-muted-foreground">
+                                        {test.questions}{' '}
+                                        {test.questions === 1
+                                            ? 'question'
+                                            : 'questions'}{' '}
+                                        · {test.marks}{' '}
+                                        {test.marks === 1 ? 'mark' : 'marks'} ·{' '}
+                                        {timing}
+                                    </p>
+                                    <div className="mt-4 space-y-2 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950 dark:bg-amber-400/10 dark:text-amber-100">
+                                        <p className="font-bold">
+                                            You can open this test only once.
+                                        </p>
+                                        <p>
+                                            Leaving, refreshing or closing the
+                                            page submits your saved answers.
+                                        </p>
+                                        {test.duration_minutes && (
+                                            <p>
+                                                The timer starts when you select
+                                                Start test. Your answers submit
+                                                automatically when time runs
+                                                out.
+                                            </p>
+                                        )}
+                                    </div>
+                                </Modal>
+                            </>
                         ) : (
                             <Button
                                 disabled
