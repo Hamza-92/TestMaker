@@ -495,9 +495,11 @@ input[type='date']::-webkit-calendar-picker-indicator {
 [data-compact-print-header] {
     border: var(--paper-header-border-width, 1px)
         var(--paper-header-border-style, solid) currentColor;
+    background-color: #e2e8f0;
     font-size: min(var(--paper-header-size, 0.875rem), 0.875rem);
     line-height: 1.4;
     break-inside: avoid-page;
+    print-color-adjust: exact;
 }
 
 .rich-question-editor :where(h3, h4) {
