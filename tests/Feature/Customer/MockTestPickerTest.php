@@ -468,7 +468,10 @@ it('assigns one shared test across sections, isolates students and scores one su
     $this->get("/student/tests/$one->id")->assertRedirect('/student/login');
     $this->post('/student/login', ['username' => $first->username, 'password' => '012345'])->assertRedirect('/student/tests');
     $this->get('/student/tests')->assertInertia(fn (Assert $page) => $page
-        ->has('tests.data', 1)->where('tests.data.0.marks', 15)->missing('tests.data.0.questions.0')->missing('auth'));
+        ->has('tests.data', 1)->where('tests.data.0.marks', 15)->missing('tests.data.0.questions.0')->missing('auth')
+        ->where('class_name', $this->grade->name)->where('section', 'A')
+        ->where('counts.all', 1)->where('counts.pending', 1)->where('counts.submitted', 0)
+        ->where('tests.data.0.answered', 0)->missing('tests.data.0.answers')->missing('tests.data.0.score'));
     $this->get("/student/tests/$two->id")->assertNotFound();
     $this->postJson("/student/tests/$two->id/submit")->assertNotFound();
     $url = "/student/tests/$one->id";
@@ -476,9 +479,18 @@ it('assigns one shared test across sections, isolates students and scores one su
         ->component('student/attempt')->has('questions', 2)->missing('questions.0.correct_option_key')
         ->missing('attempt.parent_whatsapp')->missing('auth'));
     $this->putJson("$url/answers/1", ['option_key' => '2'])->assertOk();
+    $this->get('/student/tests?status=pending')->assertInertia(fn (Assert $page) => $page
+        ->where('status', 'pending')->where('tests.data.0.answered', 1)->missing('tests.data.0.answers'));
     $this->get($url)->assertInertia(fn (Assert $page) => $page->where('attempt.answers.1', '2'));
     $this->postJson("$url/submit")->assertOk();
     $this->get($url)->assertRedirect('/student/tests');
+    $this->get('/student/tests')->assertInertia(fn (Assert $page) => $page
+        ->where('submitted_test', $one->context['subject'])->where('counts.pending', 0)->where('counts.submitted', 1));
+    $this->get('/student/tests?status=pending')->assertInertia(fn (Assert $page) => $page
+        ->has('tests.data', 0)->where('counts.all', 1)->where('submitted_test', null));
+    $this->get('/student/tests?status=submitted')->assertInertia(fn (Assert $page) => $page
+        ->has('tests.data', 1)->where('tests.data.0.submitted', true)->has('tests.data.0.submitted_at')
+        ->missing('tests.data.0.score')->missing('tests.data.0.answers')->missing('tests.data.0.review'));
     $this->putJson("$url/answers/2", ['option_key' => '2'])->assertJsonPath('finished', true);
     $this->postJson("$url/submit")->assertOk();
     expect($one->fresh()->score)->toBe(1)->and($two->fresh()->score)->toBeNull();

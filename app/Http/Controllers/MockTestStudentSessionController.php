@@ -42,25 +42,51 @@ class MockTestStudentSessionController extends Controller
         return to_route('student.tests.index');
     }
 
-    public function index(): Response
+    public function index(Request $request): Response
     {
         /** @var MockTestStudent $student */
         $student = Auth::guard('student')->user();
         Inertia::encryptHistory();
 
+        $assigned = $student->assignedAttempts();
+        $counts = (clone $assigned)->toBase()->selectRaw('COUNT(*) as total, COUNT(submitted_at) as submitted')->first();
+        $status = match ($request->query('status')) {
+            'pending' => 'pending',
+            'submitted' => 'submitted',
+            default => 'all',
+        };
+        if ($status === 'pending') {
+            $assigned->whereNull('submitted_at');
+        } elseif ($status === 'submitted') {
+            $assigned->whereNotNull('submitted_at');
+        }
+
         return Inertia::render('student/tests', [
             'student_name' => $student->name,
+            'class_name' => $student->schoolClass?->name,
+            'section' => $student->section,
+            'status' => $status,
+            'counts' => [
+                'all' => (int) $counts->total,
+                'pending' => $counts->total - $counts->submitted,
+                'submitted' => (int) $counts->submitted,
+            ],
+            'submitted_test' => $request->session()->get('submitted_test'),
             'can_attempt' => $student->owner->schoolAllowsMockTests(),
-            'tests' => $student->assignedAttempts()
-                ->select('id', 'context', 'question_count', 'submitted_at', 'created_at')
-                ->orderByRaw('CASE WHEN submitted_at IS NULL THEN 0 ELSE 1 END')->latest()->orderByDesc('id')
-                ->paginate(12)->through(fn ($attempt) => [
+            'tests' => $assigned
+                ->select('id', 'context', 'question_count', 'answers', 'submitted_at', 'created_at')
+                ->orderByRaw('CASE WHEN submitted_at IS NULL THEN 0 ELSE 1 END')
+                ->orderByDesc('submitted_at')->latest('updated_at')->orderByDesc('id')
+                ->paginate(12)->appends(['status' => $status])->through(fn ($attempt) => [
                     'url' => route('student.tests.show', $attempt, false),
                     'subject' => $attempt->context['subject'],
                     'chapter' => $attempt->context['chapter'],
                     'number' => $attempt->context['chapter_number'],
                     'questions' => $attempt->question_count,
                     'marks' => $attempt->context['total_marks'],
+                    'answered' => count($attempt->answers),
+                    'assigned_at' => $attempt->created_at->toISOString(),
+                    'submitted_at' => $attempt->submitted_at?->toISOString(),
                     'submitted' => $attempt->submitted_at !== null,
                 ]),
         ]);

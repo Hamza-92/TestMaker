@@ -125,7 +125,7 @@ class MockTestAttemptController extends Controller
         Inertia::encryptHistory();
 
         if ($student && $attempt->submitted_at) {
-            return to_route('student.tests.index');
+            return to_route('student.tests.index')->with('submitted_test', $attempt->context['subject']);
         }
 
         $details = [

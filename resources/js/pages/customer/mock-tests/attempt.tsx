@@ -6,6 +6,7 @@ import {
     Clock3Icon,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Modal } from '@/components/tm/modal';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { csrfHeaders } from './csrf';
@@ -71,6 +72,8 @@ export default function MockTestAttempt({
     });
     const [timeLeft, setTimeLeft] = useState(attempt.remaining_seconds);
     const [saving, setSaving] = useState(false);
+    const [confirming, setConfirming] = useState(false);
+    const assigned = attempt.mode === 'assigned';
     const [error, setError] = useState('');
     const inFlight = useRef(false);
     const autoSubmitted = useRef(false);
@@ -161,6 +164,12 @@ export default function MockTestAttempt({
     }, [attempt.remaining_seconds, update]);
 
     function submit() {
+        if (assigned) {
+            setConfirming(true);
+
+            return;
+        }
+
         const unanswered = questions.length - answered;
 
         if (
@@ -184,17 +193,32 @@ export default function MockTestAttempt({
         <div className="mx-auto max-w-6xl space-y-5 pb-8">
             <Head title="Mock Tests · In progress" />
 
-            <header className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-brand-700 px-5 py-4 text-white sm:px-6">
+            <header
+                className={cn(
+                    'flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-brand-700 px-5 py-4 text-white sm:px-6',
+                    assigned &&
+                        'bg-gradient-to-r from-indigo-800 via-brand-700 to-brand-600 sm:py-6',
+                )}
+            >
                 <div className="min-w-0">
                     <h1 className="text-xl font-semibold">
-                        {attempt.mode !== 'practice'
-                            ? 'Mock test'
-                            : 'Untimed practice'}
+                        {assigned ? (
+                            <bdi>{attempt.context.subject}</bdi>
+                        ) : attempt.mode !== 'practice' ? (
+                            'Mock test'
+                        ) : (
+                            'Untimed practice'
+                        )}
                     </h1>
                     <p className="mt-1 break-words text-sm text-blue-100">
                         <bdi>{attempt.student_name}</bdi> ·{' '}
-                        <bdi>{attempt.context.class}</bdi> ·{' '}
-                        <bdi>{attempt.context.subject}</bdi>
+                        <bdi>{attempt.context.class}</bdi>
+                        {!assigned && (
+                            <>
+                                {' '}
+                                · <bdi>{attempt.context.subject}</bdi>
+                            </>
+                        )}
                     </p>
                     <p
                         dir="auto"
@@ -335,6 +359,19 @@ export default function MockTestAttempt({
                         <p className="mt-1 text-sm text-muted-foreground">
                             {answered} of {questions.length} answered
                         </p>
+                        {assigned && (
+                            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+                                <div
+                                    className="h-full rounded-full bg-emerald-500 motion-safe:transition-all"
+                                    style={{
+                                        width:
+                                            (answered / questions.length) *
+                                                100 +
+                                            '%',
+                                    }}
+                                />
+                            </div>
+                        )}
                     </div>
                     <div className="grid grid-cols-5 gap-2">
                         {questions.map((_, index) => {
@@ -389,6 +426,62 @@ export default function MockTestAttempt({
                     )}
                 </aside>
             </div>
+            {assigned && (
+                <Modal
+                    open={confirming}
+                    onOpenChange={setConfirming}
+                    title="Submit your test?"
+                    className="max-w-md"
+                    footer={
+                        <>
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setConfirming(false);
+                                    const first = questions.findIndex(
+                                        (_, i) => !answers[i + 1],
+                                    );
+                                    setNumber(first === -1 ? 1 : first + 1);
+                                    document
+                                        .getElementById('current-question')
+                                        ?.scrollIntoView({ block: 'center' });
+                                }}
+                            >
+                                {answered < questions.length
+                                    ? 'Review unanswered'
+                                    : 'Review answers'}
+                            </Button>
+                            <Button
+                                className="bg-brand-600 text-white hover:bg-brand-700"
+                                onClick={() => {
+                                    setConfirming(false);
+                                    void update('/submit', 'POST');
+                                }}
+                            >
+                                Submit test
+                            </Button>
+                        </>
+                    }
+                >
+                    <div className="grid grid-cols-2 gap-3 text-sm font-semibold">
+                        <p className="rounded-xl bg-emerald-50 p-4 text-emerald-800">
+                            Answered{' '}
+                            <strong className="mt-1 block text-2xl">
+                                {answered}
+                            </strong>
+                        </p>
+                        <p className="rounded-xl bg-amber-50 p-4 text-amber-900">
+                            Unanswered{' '}
+                            <strong className="mt-1 block text-2xl">
+                                {questions.length - answered}
+                            </strong>
+                        </p>
+                    </div>
+                    <p className="mt-4 text-sm text-muted-foreground">
+                        You can’t change your answers after submitting.
+                    </p>
+                </Modal>
+            )}
         </div>
     );
 }
