@@ -18,6 +18,7 @@ interface Props {
     onChange: (value: string) => void;
     placeholder?: string;
     required?: boolean;
+    disabled?: boolean;
     invalid?: boolean;
     className?: string;
 }
@@ -32,6 +33,7 @@ export function MockTestSelect({
     onChange,
     placeholder,
     required,
+    disabled,
     invalid,
     className,
 }: Props) {
@@ -43,6 +45,7 @@ export function MockTestSelect({
         <>
             {name && <input type="hidden" name={name} value={value} />}
             <Select
+                disabled={disabled}
                 required={required}
                 value={placeholder && !value ? '' : itemValue(value)}
                 onValueChange={(key) => onChange(key.slice('item:'.length))}
@@ -76,7 +79,16 @@ export function MockTestSelect({
                             value={itemValue(option.value)}
                             className="min-h-9 cursor-pointer rounded-lg py-2 pl-3 outline-none transition-colors focus:bg-brand-50 focus:text-brand-800 data-[state=checked]:bg-brand-100 data-[state=checked]:font-semibold data-[state=checked]:text-brand-800 dark:focus:bg-slate-800 dark:focus:text-white dark:data-[state=checked]:bg-brand-500/20 dark:data-[state=checked]:text-brand-200 [&>span:last-child]:break-all [&_svg]:!text-brand-600 dark:[&_svg]:!text-brand-300"
                         >
-                            {option.label}
+                            {/\p{Script=Arabic}/u.test(option.label) ? (
+                                <bdi
+                                    lang="ur"
+                                    className="truncate font-['Jameel_Noori_Nastaleeq',serif] text-lg/7 font-normal"
+                                >
+                                    {option.label}
+                                </bdi>
+                            ) : (
+                                option.label
+                            )}
                         </SelectItem>
                     ))}
                 </SelectContent>

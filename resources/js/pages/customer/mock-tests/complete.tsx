@@ -28,10 +28,12 @@ interface CompletedAttempt {
         chapter: string;
         chapter_number: number | null;
     };
-    mode: 'timed' | 'practice';
+    mode: 'timed' | 'practice' | 'assigned';
     question_count: number;
     answered_count: number;
     score: number;
+    marks: number;
+    total_marks: number;
     timed_out: boolean;
 }
 
@@ -266,8 +268,11 @@ export default function MockTestComplete({
     const incorrect = attempt.answered_count - attempt.score;
     const skipped = total - attempt.answered_count;
     const date = dateTime.format(new Date(attempt.submitted_at));
-    const mode =
-        attempt.mode === 'timed' ? 'Timed mock test' : 'Untimed practice';
+    const mode = {
+        timed: 'Timed mock test',
+        practice: 'Untimed practice',
+        assigned: 'Assigned test',
+    }[attempt.mode];
     const chapter = attempt.context.chapter_number ?? attempt.context.chapter;
     const breakdown = [
         { status: resultStatuses.correct, count: attempt.score },
@@ -291,7 +296,13 @@ export default function MockTestComplete({
             attempt.context.subject,
             'Chapter ' + chapter,
         ].join(' · '),
-        'Marks: ' + attempt.score + '/' + total + ' (' + percentage + '%)',
+        'Marks: ' +
+            attempt.marks +
+            '/' +
+            attempt.total_marks +
+            ' (' +
+            percentage +
+            '%)',
         'Correct: ' +
             attempt.score +
             ' · Incorrect: ' +
@@ -413,9 +424,9 @@ export default function MockTestComplete({
                                     Marks obtained
                                 </p>
                                 <p className="mt-1 text-4xl font-bold tabular-nums tracking-tight">
-                                    {attempt.score}{' '}
+                                    {attempt.marks}{' '}
                                     <span className="text-2xl font-medium text-muted-foreground">
-                                        / {total}
+                                        / {attempt.total_marks}
                                     </span>
                                 </p>
                                 <p className="mt-1 text-sm font-semibold text-blue-800 dark:text-blue-200">

@@ -133,7 +133,7 @@ it('allows a parent to create multiple child logins and limits the parent portal
         ->where('portal_urls.parent', '/mock-tests/portal/parent'));
     $this->get('/mock-tests/portal/school')->assertForbidden();
     $this->get('/mock-tests/portal/parent')->assertInertia(fn (Assert $page) => $page
-        ->where('students_url', $this->roster)->where('tests_url', '/mock-tests/tests'));
+        ->where('students_url', $this->roster)->where('tests_url', '/mock-tests/tests/create'));
     $this->get('/papers/generate')->assertForbidden();
     $this->post($this->roster, $this->profile)->assertRedirect('/mock-tests/portal/parent');
     $student = MockTestStudent::query()->sole();

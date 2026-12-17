@@ -48,7 +48,22 @@ class MockTestStudentSessionController extends Controller
         $student = Auth::guard('student')->user();
         Inertia::encryptHistory();
 
-        return Inertia::render('student/tests', ['student_name' => $student->name]);
+        return Inertia::render('student/tests', [
+            'student_name' => $student->name,
+            'can_attempt' => $student->owner->schoolAllowsMockTests(),
+            'tests' => $student->assignedAttempts()
+                ->select('id', 'context', 'question_count', 'submitted_at', 'created_at')
+                ->orderByRaw('CASE WHEN submitted_at IS NULL THEN 0 ELSE 1 END')->latest()->orderByDesc('id')
+                ->paginate(12)->through(fn ($attempt) => [
+                    'url' => route('student.tests.show', $attempt, false),
+                    'subject' => $attempt->context['subject'],
+                    'chapter' => $attempt->context['chapter'],
+                    'number' => $attempt->context['chapter_number'],
+                    'questions' => $attempt->question_count,
+                    'marks' => $attempt->context['total_marks'],
+                    'submitted' => $attempt->submitted_at !== null,
+                ]),
+        ]);
     }
 
     public function destroy(Request $request): RedirectResponse

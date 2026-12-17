@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { csrfHeaders } from './csrf';
 import { ResetPassword, StudentForm, StudentImport } from './students';
 import type { Student, SchoolClass } from './students';
 
@@ -48,7 +49,15 @@ interface Page<T> {
 }
 
 interface Attempt {
-    url: string;
+    id: string;
+    url: string | null;
+    assigned: boolean;
+    question_count: number;
+    group: {
+        section: string | null;
+        students: number;
+        completed: number;
+    } | null;
     student: string;
     subject: string;
     class: string;
@@ -179,10 +188,7 @@ function StudentMenu({
                     cache: 'no-store',
                     headers: {
                         Accept: 'application/json',
-                        'X-CSRF-TOKEN':
-                            document.querySelector<HTMLMetaElement>(
-                                'meta[name="csrf-token"]',
-                            )?.content ?? '',
+                        ...csrfHeaders(),
                     },
                 },
             );
@@ -891,7 +897,7 @@ function TestHistory({ page, tab }: { page: Page<Attempt>; tab: Tab }) {
                         ? 'Submitted tests and scores will appear here.'
                         : tab === 'pending'
                           ? 'Unfinished tests will appear here.'
-                          : 'Start a practice test to see it here.'}
+                          : 'Create and assign a test to see it here.'}
                 </p>
             </div>
         );
@@ -902,7 +908,7 @@ function TestHistory({ page, tab }: { page: Page<Attempt>; tab: Tab }) {
             <ul className="divide-y">
                 {page.data.map((item) => (
                     <li
-                        key={item.url}
+                        key={item.id}
                         className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4 text-sm"
                     >
                         <span className="hidden size-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-700 sm:grid">
@@ -913,7 +919,18 @@ function TestHistory({ page, tab }: { page: Page<Attempt>; tab: Tab }) {
                                 {item.subject} · Chapter {item.chapter}
                             </p>
                             <p className="mt-1 text-xs text-muted-foreground">
-                                {item.student} · {item.class} ·{' '}
+                                {item.group
+                                    ? item.group.section
+                                        ? 'Section ' + item.group.section
+                                        : 'All sections'
+                                    : item.student}{' '}
+                                · {item.class} ·{' '}
+                                {item.assigned && (
+                                    <>
+                                        {item.question_count} questions ·{' '}
+                                        {item.total} marks ·{' '}
+                                    </>
+                                )}
                                 {new Date(item.date).toLocaleDateString(
                                     'en-GB',
                                     {
@@ -927,26 +944,40 @@ function TestHistory({ page, tab }: { page: Page<Attempt>; tab: Tab }) {
                         <span
                             className={cn(
                                 'rounded-full px-3 py-1 text-xs font-semibold',
-                                item.score === null
+                                (
+                                    item.group
+                                        ? item.group.completed <
+                                          item.group.students
+                                        : item.score === null
+                                )
                                     ? 'bg-amber-100 text-amber-900'
                                     : 'bg-emerald-100 text-emerald-800',
                             )}
                         >
-                            {item.score === null
-                                ? item.expired
-                                    ? 'Time up'
-                                    : 'In progress'
-                                : item.score + ' / ' + item.total}
+                            {item.group
+                                ? item.group.completed +
+                                  ' / ' +
+                                  item.group.students +
+                                  ' submitted'
+                                : item.score === null
+                                  ? item.assigned
+                                      ? 'Assigned'
+                                      : item.expired
+                                        ? 'Time up'
+                                        : 'In progress'
+                                  : item.score + ' / ' + item.total}
                         </span>
-                        <Link
-                            href={item.url}
-                            className="ml-auto inline-flex min-h-10 items-center justify-end gap-2 font-semibold text-brand-700 hover:underline dark:text-sky-300 sm:min-w-32"
-                        >
-                            {item.score === null && !item.expired
-                                ? 'Resume'
-                                : 'View result'}
-                            <ArrowRightIcon className="size-4" />
-                        </Link>
+                        {item.url && (
+                            <Link
+                                href={item.url}
+                                className="ml-auto inline-flex min-h-10 items-center justify-end gap-2 font-semibold text-brand-700 hover:underline dark:text-sky-300 sm:min-w-32"
+                            >
+                                {item.score === null && !item.expired
+                                    ? 'Resume'
+                                    : 'View result'}
+                                <ArrowRightIcon className="size-4" />
+                            </Link>
+                        )}
                     </li>
                 ))}
             </ul>
@@ -958,7 +989,6 @@ function TestHistory({ page, tab }: { page: Page<Attempt>; tab: Tab }) {
 export function PortalDashboard(props: DashboardProps) {
     const [editor, setEditor] = useState<Editor | null>(null);
     const [importing, setImporting] = useState(false);
-    const [selecting, setSelecting] = useState(false);
     const parent = props.portal === 'parent';
     const title = parent ? 'Parent Portal' : 'School Portal';
     const add = parent ? 'Add child' : 'Add student';
@@ -983,7 +1013,6 @@ export function PortalDashboard(props: DashboardProps) {
     }
 
     const testsUrl = props.tests_url;
-    const chooseChild = parent && !props.child_id && !!props.student_count;
     const childParam = props.child_id
         ? '&child=' +
           props.child_id +
@@ -1073,25 +1102,13 @@ export function PortalDashboard(props: DashboardProps) {
                         )}
                         {testsUrl && (
                             <Button
-                                asChild={!chooseChild}
+                                asChild
                                 className="h-11 rounded-xl bg-amber-300 font-bold text-brand-950 hover:bg-amber-200"
-                                onClick={
-                                    chooseChild
-                                        ? () => setSelecting(true)
-                                        : undefined
-                                }
                             >
-                                {chooseChild ? (
-                                    <>
-                                        <PlusIcon />
-                                        Create test
-                                    </>
-                                ) : (
-                                    <Link href={testsUrl}>
-                                        <PlusIcon />
-                                        Create test
-                                    </Link>
-                                )}
+                                <Link href={testsUrl}>
+                                    <PlusIcon />
+                                    Create test
+                                </Link>
                             </Button>
                         )}
                     </div>
@@ -1176,46 +1193,6 @@ export function PortalDashboard(props: DashboardProps) {
                     props={props}
                     close={() => setEditor(null)}
                 />
-            )}
-            {selecting && testsUrl && (
-                <Modal
-                    open
-                    title="Choose a child"
-                    onOpenChange={setSelecting}
-                    className="max-w-md"
-                >
-                    <div className="space-y-2">
-                        {props.students?.data
-                            .filter(
-                                (student) =>
-                                    student.is_active && student.school_class,
-                            )
-                            .map((student) => (
-                                <Link
-                                    key={student.id}
-                                    className="flex items-center gap-3 rounded-xl border p-3 hover:bg-emerald-400/10"
-                                    href={testsUrl}
-                                    data={{ child: student.id }}
-                                >
-                                    <Avatar student={student} />
-                                    <span className="min-w-0 grow break-words text-sm font-semibold">
-                                        {student.name} ·{' '}
-                                        {student.school_class?.name}
-                                    </span>
-                                    <ArrowRightIcon className="size-4" />
-                                </Link>
-                            ))}
-                        {!props.students?.data.some(
-                            (student) =>
-                                student.is_active && student.school_class,
-                        ) && (
-                            <p className="text-sm text-muted-foreground">
-                                An active child login with a class is needed.
-                            </p>
-                        )}
-                        {props.students && <PageLinks page={props.students} />}
-                    </div>
-                </Modal>
             )}
         </div>
     );

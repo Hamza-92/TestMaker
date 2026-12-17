@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Customer\ActivityController;
 use App\Http\Controllers\Customer\AnnouncementController as CustomerAnnouncementController;
 use App\Http\Controllers\Customer\GeneratePaperController;
+use App\Http\Controllers\Customer\MockTestAssignmentController;
 use App\Http\Controllers\Customer\MockTestAttemptController;
 use App\Http\Controllers\Customer\MockTestPickerController;
 use App\Http\Controllers\Customer\MockTestPortalController;
@@ -114,7 +115,12 @@ Route::prefix('student')->name('student.')
         Route::get('login', [MockTestStudentSessionController::class, 'create'])->name('login');
         Route::post('login', [MockTestStudentSessionController::class, 'store'])->middleware('throttle:student-login')->name('login.store');
         Route::post('logout', [MockTestStudentSessionController::class, 'destroy'])->name('logout');
-        Route::get('tests', [MockTestStudentSessionController::class, 'index'])->middleware(EnsureMockTestStudent::class)->name('tests.index');
+        Route::middleware(EnsureMockTestStudent::class)->group(function () {
+            Route::get('tests', [MockTestStudentSessionController::class, 'index'])->name('tests.index');
+            Route::get('tests/{attempt}', [MockTestAttemptController::class, 'show'])->whereUuid('attempt')->name('tests.show');
+            Route::put('tests/{attempt}/answers/{number}', [MockTestAttemptController::class, 'answer'])->whereUuid('attempt')->whereNumber('number')->name('tests.answer');
+            Route::post('tests/{attempt}/submit', [MockTestAttemptController::class, 'submit'])->whereUuid('attempt')->name('tests.submit');
+        });
     });
 
 Route::get('question-images/{image}', [QuestionImageController::class, 'show'])
@@ -294,6 +300,9 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
 
             Route::middleware('school.feature:allow_mock_tests')->group(function () {
                 Route::get('tests', MockTestPickerController::class)->name('tests.index');
+                Route::get('tests/create', [MockTestAssignmentController::class, 'create'])->name('tests.create');
+                Route::get('tests/chapters', [MockTestAssignmentController::class, 'chapters'])->name('tests.chapters');
+                Route::post('tests', [MockTestAssignmentController::class, 'store'])->name('tests.store');
                 Route::post('chapters/{chapter}/attempts', [MockTestAttemptController::class, 'store'])->whereNumber('chapter')->name('attempts.store');
                 Route::put('attempts/{attempt}/answers/{number}', [MockTestAttemptController::class, 'answer'])->whereUuid('attempt')->whereNumber('number')->name('attempts.answer');
                 Route::post('attempts/{attempt}/submit', [MockTestAttemptController::class, 'submit'])->whereUuid('attempt')->name('attempts.submit');

@@ -4,6 +4,7 @@ use App\Enums\AccountType;
 use App\Enums\TeacherPermission;
 use App\Enums\UserType;
 use App\Models\Chapter;
+use App\Models\MockTestAssignment;
 use App\Models\MockTestAttempt;
 use App\Models\MockTestStudent;
 use App\Models\Pattern;
@@ -124,7 +125,7 @@ it('walks through the active catalogue with Mock Tests alone and selects a chapt
     $this->get('/mock-tests/portal/school')->assertInertia(fn (Assert $page) => $page
         ->component('customer/mock-tests/portal')->where('view', 'portal')
         ->where('students_url', '/mock-tests/students')
-        ->where('tests_url', '/mock-tests/tests'));
+        ->where('tests_url', '/mock-tests/tests/create'));
     $this->get('/mock-tests/tests')->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('customer/mock-tests/picker')
             ->where('stage', 'curriculum')->has('options', 1)
@@ -186,7 +187,7 @@ it('applies teacher permissions and rejects direct links outside their curriculu
 
     $teacher->refresh();
     $this->actingAs($teacher)->get('/mock-tests/portal/school')->assertInertia(fn (Assert $page) => $page
-        ->where('students_url', null)->where('tests_url', '/mock-tests/tests'));
+        ->where('students_url', null)->where('tests_url', '/mock-tests/tests/create'));
     $this->get('/mock-tests/tests')->assertOk()
         ->assertInertia(fn (Assert $page) => $page->has('options', 0));
     $this->get($this->path)->assertNotFound();
@@ -363,6 +364,134 @@ it('submits saved answers at the deadline and rejects late changes', function ()
         ->where('review.2.status', 'skipped')
         ->where('review.2.selected', null));
     expect($attempt->fresh()->submitted_at->toISOString())->toBe($attempt->expires_at->toISOString());
+});
+
+function assignmentInput($test): array
+{
+    return [
+        'token' => (string) Str::uuid(), 'board' => $test->curriculum->id,
+        'class_id' => $test->grade->id, 'subject' => $test->subject->id,
+        'chapter' => $test->chapter->id, 'question_count' => 2, 'total_marks' => 15,
+    ];
+}
+
+it('assigns one shared test across sections, isolates students and scores one submission per login', function () {
+    mockAttemptQuestion($this->chapter);
+    mockAttemptQuestion($this->chapter);
+    $this->actingAs($this->customer);
+    foreach (['A', 'B', 'C'] as $section) {
+        $this->post('/mock-tests/students', [
+            'name' => 'Student '.$section, 'class_id' => $this->grade->id, 'section' => $section,
+            'roll_number' => '01', 'password' => '012345',
+        ])->assertSessionHasNoErrors();
+    }
+    [$first, $second, $disabled] = MockTestStudent::orderBy('id')->get();
+    $disabled->update(['is_active' => false]);
+    $other = User::factory()->create();
+    $copy = $first->replicate();
+    $copy->fill(['owner_id' => $other->id, 'username' => 'foreign'])->save();
+    $input = assignmentInput($this);
+    $this->get('/mock-tests/tests/create')->assertInertia(fn (Assert $page) => $page
+        ->component('customer/mock-tests/create')->has('sections', 2)->has('students', 0)->has('scopes', 1));
+    $this->getJson('/mock-tests/tests/chapters?'.http_build_query($input))
+        ->assertOk()->assertJsonCount(1)->assertJsonPath('0.count', 2)->assertJsonMissingPath('0.questions');
+    $this->post('/mock-tests/tests', $input)->assertRedirect('/mock-tests/portal/school?tab=tests');
+    $this->post('/mock-tests/tests', $input)->assertSessionHasNoErrors();
+    expect(MockTestAssignment::sole()->questions)->toHaveCount(2)
+        ->and(MockTestAttempt::count())->toBe(2);
+    $one = $first->assignedAttempts()->sole();
+    $two = $second->assignedAttempts()->sole();
+    expect($one->assignment_id)->toBe($two->assignment_id);
+    $this->get('/mock-tests/portal/school?tab=tests')->assertInertia(fn (Assert $page) => $page
+        ->where('stats.total', 1)->where('stats.pending', 1)->has('history.data', 1)
+        ->where('history.data.0.group.students', 2)->where('history.data.0.url', null));
+    $this->get("/mock-tests/attempts/$one->id")->assertNotFound();
+    $this->postJson("/mock-tests/attempts/$one->id/submit")->assertNotFound();
+    $this->get("/student/tests/$one->id")->assertRedirect('/student/login');
+    $this->post('/student/login', ['username' => $first->username, 'password' => '012345'])->assertRedirect('/student/tests');
+    $this->get('/student/tests')->assertInertia(fn (Assert $page) => $page
+        ->has('tests.data', 1)->where('tests.data.0.marks', 15)->missing('tests.data.0.questions.0')->missing('auth'));
+    $this->get("/student/tests/$two->id")->assertNotFound();
+    $this->postJson("/student/tests/$two->id/submit")->assertNotFound();
+    $url = "/student/tests/$one->id";
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->component('student/attempt')->has('questions', 2)->missing('questions.0.correct_option_key')
+        ->missing('attempt.parent_whatsapp')->missing('auth'));
+    $this->putJson("$url/answers/1", ['option_key' => '2'])->assertOk();
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('attempt.answers.1', '2'));
+    $this->postJson("$url/submit")->assertOk();
+    $this->get($url)->assertRedirect('/student/tests');
+    $this->putJson("$url/answers/2", ['option_key' => '2'])->assertJsonPath('finished', true);
+    $this->postJson("$url/submit")->assertOk();
+    expect($one->fresh()->score)->toBe(1)->and($two->fresh()->score)->toBeNull();
+    $this->get('/mock-tests/portal/school?tab=results')->assertInertia(fn (Assert $page) => $page
+        ->where('history.data.0.score', 7.5)->where('history.data.0.total', 15)->where('stats.average', 50));
+    $this->get("/mock-tests/attempts/$one->id")->assertInertia(fn (Assert $page) => $page
+        ->where('attempt.marks', 7.5)->where('attempt.total_marks', 15)->where('attempt.score', 1));
+    $this->post('/mock-tests/tests', array_replace($input, ['token' => (string) Str::uuid(), 'section' => 'B']))->assertSessionHasNoErrors();
+    expect($first->assignedAttempts()->count())->toBe(1)->and($second->assignedAttempts()->count())->toBe(2);
+});
+
+it('restricts parent assignment to one selected active child and validates class, chapter and marks', function () {
+    mockAttemptQuestion($this->chapter);
+    $this->customer->update(['mock_test_parent' => true]);
+    $this->actingAs($this->customer);
+    foreach (['Alex', 'Sara'] as $name) {
+        $this->post('/mock-tests/students', ['name' => $name, 'class_id' => $this->grade->id, 'password' => '123456']);
+    }
+    [$child, $other] = MockTestStudent::orderBy('id')->get();
+    $this->get('/mock-tests/tests/create?child='.$child->id)->assertInertia(fn (Assert $page) => $page
+        ->has('students', 2)->has('sections', 0)->where('child_id', $child->id));
+    $input = assignmentInput($this);
+    $url = '/mock-tests/tests';
+    $this->post($url, $input)->assertSessionHasErrors('student_id');
+    $input['student_id'] = $child->id;
+    $this->post($url, $input)->assertSessionHasErrors('question_count');
+    $input['question_count'] = 1;
+    $this->post($url, array_replace($input, ['total_marks' => 0]))->assertSessionHasErrors('total_marks');
+    $this->post($url, $input + ['section' => 'A'])->assertSessionHasErrors('section');
+    $this->post($url, array_replace($input, ['class_id' => 999]))->assertNotFound();
+    $this->post($url, array_replace($input, ['student_id' => 999]))->assertSessionHasErrors('student_id');
+    $this->post($url, array_replace($input, ['chapter' => $this->emptyChapter->id]))->assertSessionHasErrors('question_count');
+    expect(MockTestAssignment::count())->toBe(0);
+    $this->post($url, $input + ['section' => ''])->assertRedirect('/mock-tests/portal/parent?tab=tests&child='.$child->id);
+    expect($child->assignedAttempts()->count())->toBe(1)->and($other->assignedAttempts()->count())->toBe(0);
+    $this->get('/mock-tests/portal/parent?child='.$child->id)->assertInertia(fn (Assert $page) => $page
+        ->where('history.data.0.assigned', true)->where('history.data.0.url', null)->where('stats.pending', 1));
+    $this->subscription->update(['allow_mock_tests' => false]);
+    $this->get('/mock-tests/tests/create')->assertForbidden();
+    $this->postJson($url, $input)->assertForbidden();
+});
+
+it('requires test creation permission and class access while keeping the student roster private', function () {
+    mockAttemptQuestion($this->chapter);
+    mockAttemptQuestion($this->chapter);
+    $this->subscription->update(['allow_teachers' => true, 'max_teachers' => 5]);
+    $teacher = User::factory()->create([
+        'user_type' => UserType::Teacher, 'school_id' => $this->customer->id,
+        'teacher_permissions' => [TeacherPermission::ManageMockTestStudents->value], 'access_scope' => [],
+    ]);
+    $this->actingAs($this->customer)->post('/mock-tests/students', [
+        'name' => 'Student A', 'class_id' => $this->grade->id, 'section' => 'A', 'roll_number' => '01', 'password' => '123456',
+    ])->assertSessionHasNoErrors();
+    $input = assignmentInput($this);
+    $this->actingAs($teacher)->get('/mock-tests/tests/create')->assertForbidden();
+    $this->postJson('/mock-tests/tests', $input)->assertForbidden();
+    $teacher->update(['teacher_permissions' => [TeacherPermission::UseMockTests->value]]);
+    $this->get('/mock-tests/tests/create')->assertInertia(fn (Assert $page) => $page->has('sections', 0));
+    $this->postJson('/mock-tests/tests', $input)->assertNotFound();
+    $teacher->update(['access_scope' => null]);
+    $this->get('/mock-tests/tests/create')->assertInertia(fn (Assert $page) => $page
+        ->has('sections', 1)->has('students', 0)->missing('sections.0.name')->missing('sections.0.username'));
+    $this->post('/mock-tests/tests', $input + ['section' => 'B'])->assertSessionHasErrors('section');
+    $this->post('/mock-tests/tests', $input + ['section' => 'A'])->assertSessionHasNoErrors();
+    $this->actingAs($this->customer)->get('/mock-tests/portal/school?tab=tests')
+        ->assertInertia(fn (Assert $page) => $page->where('history.data.0.group.students', 1));
+    $this->post('/student/login', ['username' => MockTestStudent::sole()->username, 'password' => '123456']);
+    $this->subscription->update(['allow_mock_tests' => false]);
+    $url = '/student/tests/'.MockTestAttempt::sole()->id;
+    $this->get($url)->assertForbidden();
+    $this->postJson($url.'/submit')->assertForbidden();
 });
 
 it('scopes practice history and setup to the selected child and class', function () {

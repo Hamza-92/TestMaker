@@ -72,7 +72,7 @@ class MockTestPortalController extends Controller
             'school_name' => $parent ? null : $actor->schoolOwner()->school_name,
             'students_url' => $manage ? route('customer.mock-tests.students.index', absolute: false) : null,
             'tests_url' => $test && (! $child || ($child->is_active && $child->class_id))
-                ? route('customer.mock-tests.tests.index', $parameters, false) : null,
+                ? route('customer.mock-tests.tests.create', $parameters, false) : null,
             'child_id' => $child?->id,
             'tab' => $tab,
             'filters' => $filters,
@@ -111,21 +111,36 @@ class MockTestPortalController extends Controller
         }
 
         if ($attempts) {
+            $groupTests = ! $parent && $tab === 'tests';
             $props['history'] = (clone $attempts)
+                ->when($groupTests, fn ($query) => $query
+                    ->whereIn('id', (clone $attempts)->selectRaw('MIN(id)')->groupByRaw('COALESCE(assignment_id, id)'))
+                    ->with(['assignment' => fn ($assignment) => $assignment->select('id')->withCount([
+                        'attempts', 'attempts as completed' => fn ($rows) => $rows->whereNotNull('submitted_at'),
+                    ])]))
                 ->when($tab === 'results', fn ($query) => $query->whereNotNull('submitted_at'))
                 ->when($tab === 'pending', fn ($query) => $query->whereNull('submitted_at'))
-                ->select('id', 'student_name', 'context', 'score', 'created_at', 'submitted_at', 'expires_at')
+                ->select('id', 'assignment_id', 'student_name', 'context', 'score', 'created_at', 'submitted_at', 'expires_at')
                 ->selectRaw($this->questionCount().' as question_count')
                 ->latest()->orderByDesc('id')->paginate(12)->withQueryString()
                 ->through(fn (MockTestAttempt $attempt) => [
-                    'url' => route('customer.mock-tests.attempts.show', $attempt, false),
+                    'id' => $attempt->id,
+                    'url' => $attempt->assignment_id && (! $attempt->submitted_at || $groupTests)
+                        ? null : route('customer.mock-tests.attempts.show', $attempt, false),
+                    'assigned' => (bool) $attempt->assignment_id,
+                    'group' => $groupTests && $attempt->assignment_id ? [
+                        'section' => $attempt->context['section'],
+                        'students' => $attempt->assignment->attempts_count,
+                        'completed' => $attempt->assignment->completed,
+                    ] : null,
                     'student' => $attempt->student_name,
                     'subject' => $attempt->context['subject'],
                     'chapter' => $attempt->context['chapter_number'] ?? $attempt->context['chapter'],
                     'class' => $attempt->context['class'],
                     'date' => $attempt->created_at->toISOString(),
-                    'score' => $attempt->score,
-                    'total' => (int) $attempt->question_count,
+                    'score' => $attempt->marks(),
+                    'total' => $attempt->context['total_marks'] ?? (int) $attempt->question_count,
+                    'question_count' => (int) $attempt->question_count,
                     'expired' => $attempt->submitted_at === null && $attempt->expires_at?->isPast(),
                 ]);
         }
@@ -136,7 +151,7 @@ class MockTestPortalController extends Controller
     private function attempts(Request $request, string $portal, ?int $childId): Builder
     {
         $user = $request->user();
-        $attempts = MockTestAttempt::query()->where('user_id', $user->id)
+        $attempts = MockTestAttempt::query()->visibleTo($user)
             ->where(function ($query) use ($portal) {
                 $query->where('context->portal', $portal);
                 if ($portal === $this->portals->primary()) {
@@ -158,19 +173,22 @@ class MockTestPortalController extends Controller
 
     private function questionCount(): string
     {
-        return (new MockTestAttempt)->getConnection()->getDriverName() === 'sqlite'
+        $length = (new MockTestAttempt)->getConnection()->getDriverName() === 'sqlite'
             ? 'json_array_length(questions)' : 'JSON_LENGTH(questions)';
+
+        return 'COALESCE(question_count, '.$length.')';
     }
 
     private function stats(Builder $attempts): array
     {
-        $row = $attempts->selectRaw('COUNT(*) as total, COUNT(submitted_at) as completed,
+        $row = $attempts->selectRaw('COUNT(DISTINCT COALESCE(assignment_id, id)) as total,
+            COUNT(DISTINCT CASE WHEN submitted_at IS NULL THEN COALESCE(assignment_id, id) END) as pending,
             AVG(score * 100.0 / NULLIF('.$this->questionCount().', 0)) as average')->first();
 
         return [
             'total' => (int) $row->total,
-            'completed' => (int) $row->completed,
-            'pending' => $row->total - $row->completed,
+            'completed' => $row->total - $row->pending,
+            'pending' => (int) $row->pending,
             'average' => $row->average !== null ? (int) round($row->average) : null,
         ];
     }

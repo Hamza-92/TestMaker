@@ -8,6 +8,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { csrfHeaders } from './csrf';
 import { BilingualContent } from './mock-test-content';
 
 type Answers = Record<number, string>;
@@ -33,7 +34,7 @@ interface Attempt {
         chapter: string;
         chapter_ur: string | null;
     };
-    mode: 'timed' | 'practice';
+    mode: 'timed' | 'practice' | 'assigned';
     answers: Answers;
     remaining_seconds: number | null;
 }
@@ -96,10 +97,7 @@ export default function MockTestAttempt({
                     headers: {
                         Accept: 'application/json',
                         'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN':
-                            document.querySelector<HTMLMetaElement>(
-                                'meta[name="csrf-token"]',
-                            )?.content ?? '',
+                        ...csrfHeaders(),
                     },
                     body:
                         method === 'PUT'
@@ -189,7 +187,7 @@ export default function MockTestAttempt({
             <header className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-brand-700 px-5 py-4 text-white sm:px-6">
                 <div className="min-w-0">
                     <h1 className="text-xl font-semibold">
-                        {attempt.mode === 'timed'
+                        {attempt.mode !== 'practice'
                             ? 'Mock test'
                             : 'Untimed practice'}
                     </h1>
