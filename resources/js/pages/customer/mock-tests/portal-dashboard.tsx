@@ -337,10 +337,10 @@ function StudentMenu({
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                        variant="destructive"
+                        className="text-red-700 focus:bg-red-50 focus:text-red-800 dark:text-red-400 dark:focus:bg-red-950 dark:focus:text-red-300"
                         onSelect={() => open({ action: 'delete', student })}
                     >
-                        <Trash2Icon />
+                        <Trash2Icon className="text-current" />
                         Delete student
                     </DropdownMenuItem>
                 </DropdownMenuContent>
