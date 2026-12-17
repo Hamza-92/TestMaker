@@ -15,7 +15,9 @@ use App\Support\TeacherAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -127,10 +129,10 @@ class MockTestAttemptController extends Controller
 
             if ($starting && ! $record->submitted_at && ! isset($record->context['started_at'])) {
                 $start = now();
-                $minutes = $record->context['duration_minutes'] ?? null;
+                $seconds = $record->context['resume_seconds'] ?? (($record->context['duration_minutes'] ?? 0) * 60);
                 $record->update([
                     'context' => $record->context + ['started_at' => $start->toISOString()],
-                    'expires_at' => $minutes ? $start->copy()->addMinutes($minutes) : null,
+                    'expires_at' => $seconds ? $start->copy()->addSeconds($seconds) : null,
                 ]);
             } elseif ($record->expires_at?->lte(now()) || ($record->assignment_id && isset($record->context['started_at']))) {
                 // Only the first confirmed start may render the assigned questions.
@@ -151,7 +153,7 @@ class MockTestAttemptController extends Controller
 
         $details = [
             'student_name' => $attempt->student_name,
-            'context' => $attempt->context,
+            'context' => $student ? Arr::except($attempt->context, ['previous_attempt_id', 'approved_by']) : $attempt->context,
             'mode' => $attempt->mode,
             'question_count' => $attempt->question_count ?? count($attempt->questions),
         ];
@@ -177,6 +179,7 @@ class MockTestAttemptController extends Controller
                     'timed_out' => $attempt->timed_out,
                 ],
                 'review' => $this->answerReview($attempt),
+                'previous_result_url' => $attempt->previousResultUrl(),
                 'can_start_mock_tests' => $canStartMockTests,
                 'portal_url' => route('customer.mock-tests.portal.show', [
                     'portal' => $portal,
@@ -200,6 +203,40 @@ class MockTestAttemptController extends Controller
             'questions' => array_column($attempt->questionSet(), 'payload'),
             'attempt_url' => route($student ? 'student.tests.show' : 'customer.mock-tests.attempts.show', $attempt, false),
         ]);
+    }
+
+    public function reattempt(Request $request, string $attempt): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $attempt) {
+            $previous = $this->lockedAttempt($request, $attempt);
+            abort_unless($previous->assignment_id && $previous->student_id && $previous->submitted_at, 404);
+            $previous->student()->where('owner_id', $request->user()->schoolOwner()->id)
+                ->where('portal', $previous->context['portal'])->where('is_active', true)->lockForUpdate()->firstOrFail();
+
+            $seconds = $previous->secondsLeftAtSubmission();
+            abort_if($seconds === 0, 422, 'This test has no time left.');
+
+            // A distinct URL prevents a delayed close request from submitting the new visit.
+            $next = $previous->replicate(['score', 'expires_at', 'submitted_at', 'timed_out', 'start_token']);
+            $next->id = (string) Str::uuid();
+            $next->start_token = (string) Str::uuid();
+            $next->created_at = $previous->created_at;
+            $next->context = array_merge(Arr::except($previous->context, ['started_at']), [
+                'previous_attempt_id' => $previous->id,
+                'attempt_number' => ($previous->context['attempt_number'] ?? 1) + 1,
+                'approved_by' => $request->user()->id,
+                'resume_seconds' => $seconds,
+            ]);
+
+            // Only the latest visit owns the login. The earlier result retains its
+            // assignment, student snapshot, answers, and original submission date.
+            $previous->student_id = null;
+            $previous->context = $previous->context + ['superseded_by' => $next->id];
+            $previous->save();
+            $next->save();
+        });
+
+        return back()->with('toast', ['type' => 'success', 'message' => 'The student can resume this test once.']);
     }
 
     public function answer(Request $request, string $attempt, int $number): JsonResponse
@@ -280,7 +317,8 @@ class MockTestAttemptController extends Controller
         $user = $request->user();
         $record = MockTestAttempt::query()->visibleTo($user)->whereKey($attempt)->lockForUpdate()->firstOrFail();
         // Only the assigned student may see an open test, answer or submit it.
-        abort_if($record->assignment_id && (! $record->submitted_at || ! $request->isMethod('GET')), 404);
+        abort_if($record->assignment_id && (! $record->submitted_at
+            || (! $request->isMethod('GET') && ! $request->routeIs('customer.mock-tests.attempts.reattempt'))), 404);
         $this->portals->resolve($record->context['portal'] ?? $this->portals->primary());
         if ($user->isTeacher()) {
             $access = $this->teacherAttemptAccess($user, $record);

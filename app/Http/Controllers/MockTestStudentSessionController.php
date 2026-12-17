@@ -88,6 +88,8 @@ class MockTestStudentSessionController extends Controller
                     'questions' => $attempt->question_count,
                     'marks' => $attempt->context['total_marks'],
                     'duration_minutes' => $attempt->context['duration_minutes'] ?? null,
+                    'resume_seconds' => $attempt->context['resume_seconds'] ?? null,
+                    'can_resume' => ! $attempt->submitted_at && isset($attempt->context['previous_attempt_id']),
                     'assigned_at' => $attempt->created_at->toISOString(),
                     'submitted_at' => $attempt->submitted_at?->toISOString(),
                     'submitted' => $attempt->submitted_at !== null,

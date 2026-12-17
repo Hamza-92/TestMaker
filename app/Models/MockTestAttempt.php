@@ -20,6 +20,27 @@ class MockTestAttempt extends Model
         return $this->belongsTo(MockTestAssignment::class);
     }
 
+    public function student(): BelongsTo
+    {
+        return $this->belongsTo(MockTestStudent::class);
+    }
+
+    public function previousResultUrl(): ?string
+    {
+        $previous = $this->context['previous_attempt_id'] ?? null;
+
+        return $previous ? route('customer.mock-tests.attempts.show', $previous, false) : null;
+    }
+
+    public function secondsLeftAtSubmission(): ?int
+    {
+        if (! $this->expires_at || ! $this->submitted_at) {
+            return null;
+        }
+
+        return max(0, $this->expires_at->getTimestamp() - $this->submitted_at->getTimestamp());
+    }
+
     public function scopeVisibleTo(Builder $query, User $user): void
     {
         $query->where(function ($query) use ($user) {

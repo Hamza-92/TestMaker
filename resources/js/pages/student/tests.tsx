@@ -14,6 +14,7 @@ import {
 import { useState } from 'react';
 import { Modal } from '@/components/tm/modal';
 import { Button } from '@/components/ui/button';
+import { timeLeftLabel } from '@/lib/mock-test-time';
 import { cn } from '@/lib/utils';
 import { urduFont } from '@/pages/customer/mock-tests/mock-test-content';
 
@@ -25,6 +26,8 @@ interface Test {
     questions: number;
     marks: number;
     duration_minutes: number | null;
+    resume_seconds: number | null;
+    can_resume: boolean;
     assigned_at: string;
     submitted: boolean;
     submitted_at: string | null;
@@ -90,9 +93,13 @@ function TestCard({
 }) {
     const [confirming, setConfirming] = useState(false);
     const [opening, setOpening] = useState(false);
-    const timing = test.duration_minutes
-        ? test.duration_minutes + ' min'
-        : 'Untimed';
+    const action = test.can_resume ? 'Resume test' : 'Start test';
+    const timing =
+        test.can_resume && test.resume_seconds != null
+            ? timeLeftLabel(test.resume_seconds) + ' left'
+            : test.duration_minutes
+              ? test.duration_minutes + ' min'
+              : 'Untimed';
 
     function start() {
         if (opening) {
@@ -131,7 +138,11 @@ function TestCard({
                     )}
                 >
                     {test.submitted && <CheckCircle2Icon className="size-4" />}
-                    {test.submitted ? 'Submitted' : 'Pending'}
+                    {test.submitted
+                        ? 'Submitted'
+                        : test.can_resume
+                          ? 'Resume approved'
+                          : 'Pending'}
                 </span>
             </div>
             <h3 className="mt-4 break-words text-lg font-bold">
@@ -178,19 +189,24 @@ function TestCard({
                                     type="button"
                                     className="h-11 w-full rounded-xl bg-brand-600 font-semibold text-white hover:bg-brand-700"
                                     aria-label={
-                                        'Start test · ' +
+                                        action +
+                                        ' · ' +
                                         test.subject +
                                         ' · ' +
                                         test.chapter
                                     }
                                     onClick={() => setConfirming(true)}
                                 >
-                                    Start test <ArrowRightIcon />
+                                    {action} <ArrowRightIcon />
                                 </Button>
                                 <Modal
                                     open={confirming}
                                     onOpenChange={setConfirming}
-                                    title="Start this test?"
+                                    title={
+                                        test.can_resume
+                                            ? 'Resume this test?'
+                                            : 'Start this test?'
+                                    }
                                     className="max-w-md"
                                     footer={
                                         <>
@@ -208,9 +224,7 @@ function TestCard({
                                                 onClick={start}
                                                 className="bg-brand-600 text-white hover:bg-brand-700"
                                             >
-                                                {opening
-                                                    ? 'Starting…'
-                                                    : 'Start test'}{' '}
+                                                {opening ? 'Starting…' : action}{' '}
                                                 <ArrowRightIcon />
                                             </Button>
                                         </>
@@ -232,7 +246,9 @@ function TestCard({
                                     </p>
                                     <div className="mt-4 space-y-2 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950 dark:bg-amber-400/10 dark:text-amber-100">
                                         <p className="font-bold">
-                                            You can open this test only once.
+                                            {test.can_resume
+                                                ? 'You can resume once with your saved answers.'
+                                                : 'You can open this test only once.'}
                                         </p>
                                         <p>
                                             Leaving, refreshing or closing the
@@ -240,8 +256,8 @@ function TestCard({
                                         </p>
                                         {test.duration_minutes && (
                                             <p>
-                                                The timer starts when you select
-                                                Start test. Your answers submit
+                                                The timer starts when you select{' '}
+                                                {action}. Your answers submit
                                                 automatically when time runs
                                                 out.
                                             </p>

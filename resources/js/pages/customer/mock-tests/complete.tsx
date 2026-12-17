@@ -256,11 +256,13 @@ export default function MockTestComplete({
     attempt,
     review,
     portal_url: portalUrl,
+    previous_result_url: previousResultUrl,
     can_start_mock_tests,
 }: {
     attempt: CompletedAttempt;
     review: ResultAnswer[];
     portal_url: string;
+    previous_result_url: string | null;
     can_start_mock_tests: boolean;
 }) {
     const card = useRef<HTMLElement>(null);
@@ -317,18 +319,27 @@ export default function MockTestComplete({
         <div data-mock-test-result className="mx-auto max-w-6xl space-y-6 pb-8">
             <Head title="Mock Tests · Result card" />
 
-            <Button
-                asChild
-                variant="ghost"
-                className="min-h-11 px-0 text-blue-800 dark:text-blue-200 print:hidden"
-            >
-                <Link href={can_start_mock_tests ? portalUrl : '/dashboard'}>
-                    <ArrowLeftIcon aria-hidden="true" />
-                    {can_start_mock_tests
-                        ? 'Back to test'
-                        : 'Back to dashboard'}
-                </Link>
-            </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <Button
+                    asChild
+                    variant="ghost"
+                    className="min-h-11 px-0 text-blue-800 dark:text-blue-200"
+                >
+                    <Link
+                        href={can_start_mock_tests ? portalUrl : '/dashboard'}
+                    >
+                        <ArrowLeftIcon aria-hidden="true" />
+                        {can_start_mock_tests
+                            ? 'Back to test'
+                            : 'Back to dashboard'}
+                    </Link>
+                </Button>
+                {previousResultUrl && (
+                    <Button asChild variant="outline">
+                        <Link href={previousResultUrl}>Previous result</Link>
+                    </Button>
+                )}
+            </div>
 
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem] print:block">
                 <article

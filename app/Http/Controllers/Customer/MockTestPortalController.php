@@ -208,7 +208,9 @@ class MockTestPortalController extends Controller
             'filters' => $filters,
             'sections' => $sections,
             'can_search_roll' => $roster,
-            'results' => $attempts->select('id', 'student_name', 'assignment_id', 'context', 'score', 'submitted_at', 'expires_at')
+            'results' => $attempts->select('id', 'student_id', 'student_name', 'assignment_id', 'context', 'score', 'submitted_at', 'expires_at')
+                ->withExists(['student as active_login' => fn ($query) => $query
+                    ->where('owner_id', $request->user()->schoolOwner()->id)->where('portal', $portal)->where('is_active', true)])
                 ->when($roster, fn ($query) => $query->addSelect('section', 'roll_number'))
                 ->when(! $classTest, fn ($query) => $query->addSelect('answers'))
                 ->selectRaw($this->questionCount().' as question_count')
@@ -216,6 +218,11 @@ class MockTestPortalController extends Controller
                 ->through(fn (MockTestAttempt $attempt) => [
                     'id' => $attempt->id,
                     'student' => $attempt->student_name,
+                    'attempt_number' => $attempt->context['attempt_number'] ?? 1,
+                    'previous_result_url' => $attempt->previousResultUrl(),
+                    'resume_seconds' => $attempt->secondsLeftAtSubmission(),
+                    'reattempt_url' => $attempt->assignment_id && $attempt->submitted_at && $attempt->active_login && $attempt->secondsLeftAtSubmission() !== 0
+                        ? route('customer.mock-tests.attempts.reattempt', $attempt, false) : null,
                     'section' => $attempt->section ?? null,
                     'roll_number' => $attempt->roll_number ?? null,
                     'correct' => ! $classTest && $attempt->submitted_at ? $attempt->score : null,
@@ -240,6 +247,7 @@ class MockTestPortalController extends Controller
     {
         $user = $request->user();
         $attempts = MockTestAttempt::query()->visibleTo($user)
+            ->whereNull('context->superseded_by')
             ->where(function ($query) use ($portal) {
                 $query->where('context->portal', $portal);
                 if ($portal === $this->portals->primary()) {

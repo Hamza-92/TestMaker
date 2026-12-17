@@ -304,6 +304,7 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
                 Route::get('tests/create', [MockTestAssignmentController::class, 'create'])->name('tests.create');
                 Route::get('tests/chapters', [MockTestAssignmentController::class, 'chapters'])->name('tests.chapters');
                 Route::post('tests', [MockTestAssignmentController::class, 'store'])->name('tests.store');
+                Route::post('attempts/{attempt}/reattempt', [MockTestAttemptController::class, 'reattempt'])->whereUuid('attempt')->name('attempts.reattempt');
                 Route::post('chapters/{chapter}/attempts', [MockTestAttemptController::class, 'store'])->whereNumber('chapter')->name('attempts.store');
                 Route::put('attempts/{attempt}/answers/{number}', [MockTestAttemptController::class, 'answer'])->whereUuid('attempt')->whereNumber('number')->name('attempts.answer');
                 Route::post('attempts/{attempt}/submit', [MockTestAttemptController::class, 'submit'])->whereUuid('attempt')->name('attempts.submit');

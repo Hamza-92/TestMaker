@@ -6,13 +6,16 @@ import {
     CheckCircle2Icon,
     ClipboardListIcon,
     Clock3Icon,
+    RotateCcwIcon,
     SearchIcon,
     UsersRoundIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { MockTestSelect } from '@/components/mock-test-select';
+import { Modal } from '@/components/tm/modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { timeLeftLabel } from '@/lib/mock-test-time';
 import { cn } from '@/lib/utils';
 import { urduFont } from './mock-test-content';
 import { ResultBreakdown } from './result-answer-key';
@@ -45,6 +48,10 @@ export interface TestSummary {
 
 interface TestResult {
     id: string;
+    attempt_number: number;
+    reattempt_url: string | null;
+    previous_result_url: string | null;
+    resume_seconds: number | null;
     student: string;
     section: string | null;
     roll_number: string | null;
@@ -226,6 +233,112 @@ export function TestHistory({
             </ul>
             <PageLinks page={page} />
         </>
+    );
+}
+
+function ResumePermission({ result }: { result: TestResult }) {
+    const [open, setOpen] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const url = result.reattempt_url;
+
+    if (!url) {
+        return null;
+    }
+
+    function approve() {
+        if (saving || !url) {
+            return;
+        }
+
+        setSaving(true);
+        router.post(
+            url,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => setOpen(false),
+                onFinish: () => setSaving(false),
+            },
+        );
+    }
+
+    return (
+        <>
+            <button
+                type="button"
+                aria-label={'Allow resume for ' + result.student}
+                onClick={() => setOpen(true)}
+                className="inline-flex min-h-9 items-center justify-end gap-1.5 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+            >
+                <RotateCcwIcon className="size-3.5" />
+                Allow resume
+            </button>
+            <Modal
+                open={open}
+                onOpenChange={setOpen}
+                title="Allow this student to resume?"
+                className="max-w-md"
+                footer={
+                    <>
+                        <Button
+                            variant="outline"
+                            disabled={saving}
+                            onClick={() => setOpen(false)}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            disabled={saving}
+                            onClick={approve}
+                            className="bg-emerald-700 text-white hover:bg-emerald-800"
+                        >
+                            <RotateCcwIcon />
+                            {saving ? 'Approving…' : 'Allow resume'}
+                        </Button>
+                    </>
+                }
+            >
+                <div className="space-y-3 text-sm leading-6">
+                    <p>
+                        <strong>
+                            <StudentName name={result.student} />
+                        </strong>{' '}
+                        can reopen this test once with their saved answers.
+                    </p>
+                    <p className="flex items-center gap-2 rounded-xl bg-indigo-50 px-4 py-3 font-semibold text-indigo-900 dark:bg-indigo-400/10 dark:text-indigo-200">
+                        <Clock3Icon className="size-4 shrink-0" />
+                        {result.resume_seconds == null
+                            ? 'Untimed test'
+                            : timeLeftLabel(result.resume_seconds) +
+                              ' left when the student resumes'}
+                    </p>
+                    <p className="text-muted-foreground">
+                        The test will return to Pending. The previous result
+                        will stay available.
+                    </p>
+                </div>
+            </Modal>
+        </>
+    );
+}
+
+function PreviousResult({ result }: { result: TestResult }) {
+    if (!result.previous_result_url) {
+        return null;
+    }
+
+    return (
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+            <span className="text-muted-foreground">
+                Attempt {result.attempt_number} ·
+            </span>
+            <Link
+                href={result.previous_result_url}
+                className="font-medium text-brand-700 hover:underline dark:text-sky-300"
+            >
+                Previous result
+            </Link>
+        </div>
     );
 }
 
@@ -426,6 +539,7 @@ function ClassResults({
                                 <p className="font-semibold">
                                     <StudentName name={result.student} />
                                 </p>
+                                <PreviousResult result={result} />
                                 <p className="text-xs text-muted-foreground">
                                     {[
                                         result.section &&
@@ -478,16 +592,19 @@ function ClassResults({
                                 </span>
                             )}
                             {result.url && (
-                                <Link
-                                    className="inline-flex min-h-10 items-center justify-end gap-1.5 text-sm font-semibold text-brand-700 hover:underline dark:text-sky-300"
-                                    href={result.url}
-                                    aria-label={
-                                        'View result for ' + result.student
-                                    }
-                                >
-                                    View result{' '}
-                                    <ArrowRightIcon className="size-4" />
-                                </Link>
+                                <div className="flex flex-col items-end">
+                                    <Link
+                                        className="inline-flex min-h-10 items-center justify-end gap-1.5 text-sm font-semibold text-brand-700 hover:underline dark:text-sky-300"
+                                        href={result.url}
+                                        aria-label={
+                                            'View result for ' + result.student
+                                        }
+                                    >
+                                        View result{' '}
+                                        <ArrowRightIcon className="size-4" />
+                                    </Link>
+                                    <ResumePermission result={result} />
+                                </div>
                             )}
                         </li>
                     ))}
@@ -548,6 +665,7 @@ function IndividualResult({
                     <h3 className="text-xl font-bold">
                         <StudentName name={result.student} />
                     </h3>
+                    <PreviousResult result={result} />
                     <p className="mt-1 text-sm text-muted-foreground">
                         {result.submitted_at
                             ? 'Submitted · ' +
@@ -586,7 +704,8 @@ function IndividualResult({
                 />
             )}
             {result.url && (
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2">
+                    <ResumePermission result={result} />
                     <Button
                         className={cn(
                             'h-11 w-full rounded-xl font-semibold text-white sm:w-auto',

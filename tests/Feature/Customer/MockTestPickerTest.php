@@ -555,6 +555,9 @@ it('starts a separate clock on first opening and grades expired or abandoned ass
     $this->putJson("$url/answers/2", ['option_key' => '2'])->assertJsonPath('finished', true);
     expect($one->fresh()->timed_out)->toBeTrue()->and($one->fresh()->submitted_at->equalTo($deadline))->toBeTrue()
         ->and($one->fresh()->score)->toBe(1)->and($two->fresh()->expires_at)->toBeNull();
+    $this->postJson("/mock-tests/attempts/$one->id/reattempt")->assertUnprocessable();
+    $this->get("/mock-tests/portal/school?test=$one->assignment_id")->assertInertia(fn (Assert $page) => $page
+        ->where('results.data.0.resume_seconds', 0)->where('results.data.0.reattempt_url', null));
     $this->post('/student/logout');
     $this->post('/student/login', ['username' => $second->username, 'password' => '123456']);
     $this->post("/student/tests/$two->id")->assertInertia(fn (Assert $page) => $page->where('attempt.remaining_seconds', 300));
@@ -562,6 +565,65 @@ it('starts a separate clock on first opening and grades expired or abandoned ass
     $this->post("/student/tests/$two->id")->assertRedirect('/student/tests');
     expect($two->fresh()->score)->toBe(0)->and($two->fresh()->timed_out)->toBeFalse();
 });
+
+it('lets an owner grant one new visit with the saved answers and only the unused time', function (bool $parent, ?int $minutes) {
+    $this->freezeSecond();
+    mockAttemptQuestion($this->chapter);
+    mockAttemptQuestion($this->chapter);
+    $this->customer->update(['mock_test_parent' => $parent]);
+    $this->actingAs($this->customer);
+    foreach (['Alex', 'Sara'] as $name) {
+        $this->post('/mock-tests/students', [
+            'name' => $name, 'class_id' => $this->grade->id, 'password' => '123456',
+        ] + ($parent ? [] : ['section' => 'A', 'roll_number' => $name]))->assertSessionHasNoErrors();
+    }
+    [$student, $other] = MockTestStudent::orderBy('id')->get();
+    $this->post('/mock-tests/tests', assignmentInput($this) + ['duration_minutes' => $minutes]
+        + ($parent ? ['student_id' => $student->id] : []))->assertSessionHasNoErrors();
+    $original = $student->assignedAttempts()->sole();
+    $grant = "/mock-tests/attempts/$original->id/reattempt";
+    $portal = $parent ? 'parent' : 'school';
+    $details = "/mock-tests/portal/$portal?test=$original->assignment_id";
+    $this->post($grant)->assertNotFound();
+    $this->post('/student/login', ['username' => $student->username, 'password' => '123456']);
+    $url = "/student/tests/$original->id";
+    $this->post($url)->assertOk();
+    $this->putJson("$url/answers/1", ['option_key' => '2'])->assertOk();
+    $this->travel(73)->seconds();
+    $this->postJson("$url/submit")->assertOk();
+    $left = $minutes ? $minutes * 60 - 73 : null;
+    $this->get($details)->assertInertia(fn (Assert $page) => $page->where('results.data.0.reattempt_url', $grant)
+        ->where('results.data.0.resume_seconds', $left));
+    $student->update(['is_active' => false]);
+    $this->post($grant)->assertNotFound();
+    $student->update(['is_active' => true]);
+    $this->travel(15)->minutes();
+    $this->from($details)->post($grant)->assertRedirect($details);
+    $this->post($grant)->assertNotFound();
+    $next = $student->assignedAttempts()->sole();
+    expect($next->id)->not->toBe($original->id)->and($next->expires_at)->toBeNull()
+        ->and($next->score)->toBeNull()->and($next->submitted_at)->toBeNull()
+        ->and($next->answers)->toBe([1 => '2'])->and($original->fresh()->score)->toBe(1)
+        ->and($other->assignedAttempts()->count())->toBe($parent ? 0 : 1);
+    $this->get($details)->assertInertia(fn (Assert $page) => $page
+        ->where('test.group.students', $parent ? 1 : 2)->where('test.group.completed', 0)->where('average', null)
+        ->where('results.data.0.previous_result_url', "/mock-tests/attempts/$original->id")
+        ->where('results.data.0.reattempt_url', null));
+    $this->get("/mock-tests/attempts/$original->id")->assertInertia(fn (Assert $page) => $page->where('attempt.score', 1));
+    $this->postJson("$url/submit")->assertNotFound();
+    $this->get('/student/tests')->assertInertia(fn (Assert $page) => $page
+        ->has('tests.data', 1)->where('tests.data.0.can_resume', true)->where('tests.data.0.resume_seconds', $left));
+    $this->travel(6)->minutes();
+    $newUrl = "/student/tests/$next->id";
+    $this->post($newUrl)->assertInertia(fn (Assert $page) => $page
+        ->where('attempt.remaining_seconds', $left)->where('attempt.answers.1', '2')
+        ->missing('attempt.context.approved_by')->missing('attempt.context.previous_attempt_id'));
+    $this->putJson("$newUrl/answers/2", ['option_key' => '2'])->assertOk();
+    $this->post($newUrl)->assertRedirect('/student/tests');
+    expect($next->fresh()->score)->toBe(2);
+    $this->get($details)->assertInertia(fn (Assert $page) => $page
+        ->where('test.group.completed', 1)->where('average', 100)->where('results.data.0.score', 15));
+})->with([[true, 5], [false, null]]);
 
 it('restricts parent assignment to one selected active child and validates class, chapter and marks', function () {
     mockAttemptQuestion($this->chapter);
