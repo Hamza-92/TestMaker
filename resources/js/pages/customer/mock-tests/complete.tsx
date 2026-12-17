@@ -327,7 +327,7 @@ export default function MockTestComplete({
                 <Link href={can_start_mock_tests ? portalUrl : '/dashboard'}>
                     <ArrowLeftIcon aria-hidden="true" />
                     {can_start_mock_tests
-                        ? 'Back to portal'
+                        ? 'Back to test'
                         : 'Back to dashboard'}
                 </Link>
             </Button>

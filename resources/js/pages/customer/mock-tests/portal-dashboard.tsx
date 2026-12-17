@@ -1,7 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowLeftIcon,
-    ArrowRightIcon,
     ChartColumnIcon,
     CheckCircle2Icon,
     ClipboardListIcon,
@@ -39,36 +38,10 @@ import { cn } from '@/lib/utils';
 import { csrfHeaders } from './csrf';
 import { ResetPassword, StudentForm, StudentImport } from './students';
 import type { Student, SchoolClass } from './students';
+import { PageLinks, TestHistory } from './test-history';
+import type { Page, TestSummary } from './test-history';
 
-interface Page<T> {
-    data: T[];
-    total: number;
-    current_page: number;
-    prev_page_url: string | null;
-    next_page_url: string | null;
-}
-
-interface Attempt {
-    id: string;
-    url: string | null;
-    assigned: boolean;
-    question_count: number;
-    group: {
-        section: string | null;
-        students: number;
-        completed: number;
-    } | null;
-    student: string;
-    subject: string;
-    class: string;
-    chapter: string | number;
-    date: string;
-    score: number | null;
-    total: number;
-    expired: boolean;
-}
-
-type Tab = 'students' | 'tests' | 'pending' | 'results';
+type Tab = 'students' | 'tests' | 'pending';
 type Editor =
     | { action: 'add' }
     | {
@@ -98,35 +71,7 @@ export interface DashboardProps {
     sections?: string[];
     filters: { q: string; class_id: number | null; section: string };
     students?: Page<Student>;
-    history?: Page<Attempt>;
-}
-
-function PageLinks({ page }: { page: Page<unknown> }) {
-    if (!page.prev_page_url && !page.next_page_url) {
-        return null;
-    }
-
-    return (
-        <nav
-            aria-label="Pages"
-            className="flex items-center justify-end gap-2 py-3"
-        >
-            {page.prev_page_url && (
-                <Button variant="outline" asChild>
-                    <Link preserveScroll href={page.prev_page_url}>
-                        Previous
-                    </Link>
-                </Button>
-            )}
-            {page.next_page_url && (
-                <Button variant="outline" asChild>
-                    <Link preserveScroll href={page.next_page_url}>
-                        Next
-                    </Link>
-                </Button>
-            )}
-        </nav>
-    );
+    history?: Page<TestSummary>;
 }
 
 function Avatar({ student }: { student: Student }) {
@@ -876,116 +821,6 @@ function SchoolRoster({
     );
 }
 
-function TestHistory({ page, tab }: { page: Page<Attempt>; tab: Tab }) {
-    if (page.total === 0) {
-        return (
-            <div className="flex flex-col items-center gap-2 py-6 text-center">
-                <img
-                    src="/images/mock-tests/banner.webp"
-                    alt=""
-                    className="mb-1 w-32"
-                />
-                <h3 className="font-semibold">
-                    {tab === 'results'
-                        ? 'No completed tests yet'
-                        : tab === 'pending'
-                          ? 'No pending tests'
-                          : 'No tests yet'}
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                    {tab === 'results'
-                        ? 'Submitted tests and scores will appear here.'
-                        : tab === 'pending'
-                          ? 'Unfinished tests will appear here.'
-                          : 'Create and assign a test to see it here.'}
-                </p>
-            </div>
-        );
-    }
-
-    return (
-        <>
-            <ul className="divide-y">
-                {page.data.map((item) => (
-                    <li
-                        key={item.id}
-                        className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4 text-sm"
-                    >
-                        <span className="hidden size-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-700 sm:grid">
-                            <ClipboardListIcon className="size-5" />
-                        </span>
-                        <div className="min-w-0 grow basis-48 break-words">
-                            <p className="font-semibold">
-                                {item.subject} · Chapter {item.chapter}
-                            </p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                                {item.group
-                                    ? item.group.section
-                                        ? 'Section ' + item.group.section
-                                        : 'All sections'
-                                    : item.student}{' '}
-                                · {item.class} ·{' '}
-                                {item.assigned && (
-                                    <>
-                                        {item.question_count} questions ·{' '}
-                                        {item.total} marks ·{' '}
-                                    </>
-                                )}
-                                {new Date(item.date).toLocaleDateString(
-                                    'en-GB',
-                                    {
-                                        day: 'numeric',
-                                        month: 'short',
-                                        year: 'numeric',
-                                    },
-                                )}
-                            </p>
-                        </div>
-                        <span
-                            className={cn(
-                                'rounded-full px-3 py-1 text-xs font-semibold',
-                                (
-                                    item.group
-                                        ? item.group.completed <
-                                          item.group.students
-                                        : item.score === null
-                                )
-                                    ? 'bg-amber-100 text-amber-900'
-                                    : 'bg-emerald-100 text-emerald-800',
-                            )}
-                        >
-                            {item.group
-                                ? item.group.completed +
-                                  ' / ' +
-                                  item.group.students +
-                                  ' submitted'
-                                : item.score === null
-                                  ? item.assigned
-                                      ? 'Assigned'
-                                      : item.expired
-                                        ? 'Time up'
-                                        : 'In progress'
-                                  : item.score + ' / ' + item.total}
-                        </span>
-                        {item.url && (
-                            <Link
-                                href={item.url}
-                                className="ml-auto inline-flex min-h-10 items-center justify-end gap-2 font-semibold text-brand-700 hover:underline dark:text-sky-300 sm:min-w-32"
-                            >
-                                {item.score === null && !item.expired
-                                    ? 'Resume'
-                                    : 'View result'}
-                                <ArrowRightIcon className="size-4" />
-                            </Link>
-                        )}
-                    </li>
-                ))}
-            </ul>
-            <PageLinks page={page} />
-        </>
-    );
-}
-
 export function PortalDashboard(props: DashboardProps) {
     const [editor, setEditor] = useState<Editor | null>(null);
     const [importing, setImporting] = useState(false);
@@ -1008,8 +843,6 @@ export function PortalDashboard(props: DashboardProps) {
         if (parent) {
             tabs.push({ key: 'pending', label: 'Pending', icon: Clock3Icon });
         }
-
-        tabs.push({ key: 'results', label: 'Results', icon: ChartColumnIcon });
     }
 
     const testsUrl = props.tests_url;
@@ -1174,7 +1007,16 @@ export function PortalDashboard(props: DashboardProps) {
                         <SchoolRoster props={props} open={setEditor} />
                     )}
                     {props.history && (
-                        <TestHistory page={props.history} tab={props.tab} />
+                        <TestHistory
+                            page={props.history}
+                            pending={props.tab === 'pending'}
+                            baseUrl={
+                                props.portal_url +
+                                '?tab=' +
+                                props.tab +
+                                childParam
+                            }
+                        />
                     )}
                 </div>
             </section>

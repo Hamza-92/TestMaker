@@ -404,6 +404,28 @@ it('shows one subject name and keeps the chapter medium and paper order', functi
     ['Both', 'Mathematics', 'Algebra', 'الجبرا'],
 ]);
 
+it('keeps older individual school tests separate and shows their progress before opening results', function () {
+    mockAttemptQuestion($this->chapter);
+    $this->actingAs($this->customer);
+    foreach (range(1, 2) as $number) {
+        $this->post("/mock-tests/chapters/{$this->chapter->id}/attempts", [
+            'start_token' => (string) Str::uuid(), 'student_name' => 'Alex', 'question_count' => 1, 'mode' => 'practice',
+        ])->assertRedirect();
+    }
+    $attempt = MockTestAttempt::firstOrFail();
+    $context = $attempt->context;
+    unset($context['portal']);
+    $attempt->update(['context' => $context]);
+    $this->postJson("/mock-tests/attempts/$attempt->id/submit")->assertOk();
+    $this->get('/mock-tests/portal/school?tab=tests')->assertInertia(fn (Assert $page) => $page
+        ->where('stats.total', 2)->has('history.data', 2)->where('stats.completed', 1)
+        ->where('history.data.0.group.students', 1)->where('history.data.1.group.students', 1)
+        ->missing('history.data.0.score')->missing('history.data.1.score'));
+    $this->get("/mock-tests/portal/school?test=$attempt->id")->assertInertia(fn (Assert $page) => $page
+        ->where('test.group.completed', 1)->has('results.data', 1)->where('results.data.0.percentage', 0)
+        ->where('results.data.0.url', "/mock-tests/attempts/$attempt->id"));
+});
+
 it('assigns one shared test across sections, isolates students and scores one submission per login', function () {
     mockAttemptQuestion($this->chapter);
     mockAttemptQuestion($this->chapter);
@@ -433,7 +455,13 @@ it('assigns one shared test across sections, isolates students and scores one su
     expect($one->assignment_id)->toBe($two->assignment_id);
     $this->get('/mock-tests/portal/school?tab=tests')->assertInertia(fn (Assert $page) => $page
         ->where('stats.total', 1)->where('stats.pending', 1)->has('history.data', 1)
-        ->where('history.data.0.group.students', 2)->where('history.data.0.url', null));
+        ->where('history.data.0.group.students', 2)->where('history.data.0.group.completed', 0)
+        ->where('history.data.0.id', $one->assignment_id)->missing('history.data.0.score'));
+    $details = "/mock-tests/portal/school?tab=tests&test=$one->assignment_id";
+    $this->get($details)->assertInertia(fn (Assert $page) => $page->where('view', 'test')
+        ->has('results.data', 2)->where('results.data.0.url', null)->missing('results.data.0.answers'));
+    $this->get("/mock-tests/portal/school?test=$one->id")->assertNotFound();
+    $this->get('/mock-tests/portal/school?test='.Str::uuid())->assertNotFound();
     $this->get("/mock-tests/attempts/$one->id")->assertNotFound();
     $this->postJson("/mock-tests/attempts/$one->id/submit")->assertNotFound();
     $this->get("/student/tests/$one->id")->assertRedirect('/student/login');
@@ -454,11 +482,19 @@ it('assigns one shared test across sections, isolates students and scores one su
     $this->postJson("$url/submit")->assertOk();
     expect($one->fresh()->score)->toBe(1)->and($two->fresh()->score)->toBeNull();
     $this->get('/mock-tests/portal/school?tab=results')->assertInertia(fn (Assert $page) => $page
-        ->where('history.data.0.score', 7.5)->where('history.data.0.total', 15)->where('stats.average', 50));
+        ->where('tab', 'tests')->has('history.data', 1)->where('history.data.0.group.completed', 1)
+        ->where('history.data.0.total', 15)->where('stats.average', 50)->missing('history.data.0.score'));
+    $this->get($details)->assertInertia(fn (Assert $page) => $page->where('test.group.completed', 1)
+        ->where('results.data.0.score', 7.5)->where('results.data.0.url', "/mock-tests/attempts/$one->id")
+        ->where('results.data.1.score', null)->where('results.data.1.url', null));
     $this->get("/mock-tests/attempts/$one->id")->assertInertia(fn (Assert $page) => $page
-        ->where('attempt.marks', 7.5)->where('attempt.total_marks', 15)->where('attempt.score', 1));
+        ->where('attempt.marks', 7.5)->where('attempt.total_marks', 15)->where('attempt.score', 1)
+        ->where('portal_url', $details));
     $this->post('/mock-tests/tests', array_replace($input, ['token' => (string) Str::uuid(), 'section' => 'B']))->assertSessionHasNoErrors();
     expect($first->assignedAttempts()->count())->toBe(1)->and($second->assignedAttempts()->count())->toBe(2);
+    $this->get('/mock-tests/portal/school?tab=tests')->assertInertia(fn (Assert $page) => $page
+        ->where('stats.total', 2)->has('history.data', 2));
+    $this->get($details)->assertInertia(fn (Assert $page) => $page->has('results.data', 2));
 });
 
 it('restricts parent assignment to one selected active child and validates class, chapter and marks', function () {
@@ -485,8 +521,21 @@ it('restricts parent assignment to one selected active child and validates class
     expect(MockTestAssignment::count())->toBe(0);
     $this->post($url, $input + ['section' => ''])->assertRedirect('/mock-tests/portal/parent?tab=tests&child='.$child->id);
     expect($child->assignedAttempts()->count())->toBe(1)->and($other->assignedAttempts()->count())->toBe(0);
-    $this->get('/mock-tests/portal/parent?child='.$child->id)->assertInertia(fn (Assert $page) => $page
-        ->where('history.data.0.assigned', true)->where('history.data.0.url', null)->where('stats.pending', 1));
+    $id = $child->assignedAttempts()->sole()->assignment_id;
+    $this->get('/mock-tests/portal/parent?tab=pending&child='.$child->id)->assertInertia(fn (Assert $page) => $page
+        ->where('history.data.0.assigned', true)->where('history.data.0.group.students', 1)
+        ->where('history.data.0.group.completed', 0)->where('stats.pending', 1));
+    $this->get("/mock-tests/portal/parent?test=$id&child=$other->id")->assertNotFound();
+    $this->get("/mock-tests/portal/parent?test=$id&child=$child->id")->assertInertia(fn (Assert $page) => $page
+        ->where('test.student', 'Alex')->has('results.data', 1)->where('results.data.0.url', null));
+    $attempt = $child->assignedAttempts()->sole();
+    $attempt->update(['submitted_at' => now(), 'score' => 1]);
+    $this->get("/mock-tests/portal/parent?test=$id&child=$child->id")->assertInertia(fn (Assert $page) => $page
+        ->where('test.group.completed', 1)->where('results.data.0.percentage', 100)
+        ->where('results.data.0.url', "/mock-tests/attempts/$attempt->id")
+        ->where('portal_url', "/mock-tests/portal/parent?tab=tests&child=$child->id"));
+    $this->get("/mock-tests/attempts/$attempt->id")->assertInertia(fn (Assert $page) => $page
+        ->where('portal_url', "/mock-tests/portal/parent?tab=tests&child=$child->id&test=$id"));
     $this->subscription->update(['allow_mock_tests' => false]);
     $this->get('/mock-tests/tests/create')->assertForbidden();
     $this->postJson($url, $input)->assertForbidden();
@@ -516,6 +565,14 @@ it('requires test creation permission and class access while keeping the student
     $this->post('/mock-tests/tests', $input + ['section' => 'A'])->assertSessionHasNoErrors();
     $this->actingAs($this->customer)->get('/mock-tests/portal/school?tab=tests')
         ->assertInertia(fn (Assert $page) => $page->where('history.data.0.group.students', 1));
+    $details = '/mock-tests/portal/school?test='.MockTestAssignment::sole()->id;
+    $this->get($details)->assertOk();
+    $this->actingAs($teacher)->get($details)->assertOk();
+    $teacher->update(['access_scope' => []]);
+    $this->get($details)->assertNotFound();
+    $teacher->update(['teacher_permissions' => [TeacherPermission::ManageMockTestStudents->value]]);
+    $this->get($details)->assertForbidden();
+    $this->actingAs($this->customer);
     $this->post('/student/login', ['username' => MockTestStudent::sole()->username, 'password' => '123456']);
     $this->subscription->update(['allow_mock_tests' => false]);
     $url = '/student/tests/'.MockTestAttempt::sole()->id;
@@ -543,12 +600,19 @@ it('scopes practice history and setup to the selected child and class', function
     $this->get("/mock-tests/portal/parent?child=$other->id")->assertInertia(fn (Assert $page) => $page->where('stats.total', 0));
     $this->get("/mock-tests/portal/parent?child=$child->id")->assertInertia(fn (Assert $page) => $page
         ->where('stats.pending', 1)->where('history.data.0.total', 1)->missing('history.data.0.questions'));
+    $details = "/mock-tests/portal/parent?child=$child->id&test=$attempt->id";
+    $this->get($details)->assertInertia(fn (Assert $page) => $page
+        ->where('test.group.students', 1)->where('test.group.completed', 0)
+        ->where('results.data.0.url', "/mock-tests/attempts/$attempt->id"));
     $this->postJson("/mock-tests/attempts/$attempt->id/submit")->assertOk();
     $this->get("/mock-tests/portal/parent?child=$child->id&tab=results")->assertInertia(fn (Assert $page) => $page
-        ->where('stats.completed', 1)->where('stats.average', 0)->where('history.data.0.score', 0));
+        ->where('tab', 'tests')->where('stats.completed', 1)->where('stats.average', 0)
+        ->where('history.data.0.group.completed', 1)->missing('history.data.0.score'));
+    $this->get($details)->assertInertia(fn (Assert $page) => $page->where('results.data.0.score', 0));
+    $this->get("/mock-tests/portal/parent?child=$child->id&tab=pending")->assertInertia(fn (Assert $page) => $page->has('history.data', 0));
     $this->delete("/mock-tests/students/$child->id")->assertRedirect('/mock-tests/portal/parent');
     $this->get("/mock-tests/attempts/$attempt->id")->assertInertia(fn (Assert $page) => $page
-        ->where('attempt.student_name', 'Alex')->where('portal_url', '/mock-tests/portal/parent?tab=results'));
+        ->where('attempt.student_name', 'Alex')->where('portal_url', "/mock-tests/portal/parent?tab=tests&test=$attempt->id"));
     $this->get('/mock-tests/portal/parent?tab=results')->assertInertia(fn (Assert $page) => $page
         ->where('student_count', 1)->where('history.data.0.student', 'Alex'));
 });

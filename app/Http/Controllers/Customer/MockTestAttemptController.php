@@ -159,8 +159,12 @@ class MockTestAttemptController extends Controller
                 'can_start_mock_tests' => $canStartMockTests,
                 'portal_url' => route('customer.mock-tests.portal.show', [
                     'portal' => $portal,
-                    'child' => $childId,
-                    'tab' => 'results',
+                    'tab' => 'tests',
+                    'child' => $request->boolean('all_children') ? null : $childId,
+                    'test' => $attempt->assignment_id ?? $attempt->id,
+                    'page' => $request->integer('page') ?: null,
+                    'students_page' => $request->integer('students_page') ?: null,
+                    'results_page' => $request->integer('results_page') ?: null,
                 ], false),
             ]);
         }

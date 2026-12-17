@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 
 import { PortalDashboard } from './portal-dashboard';
 import type { DashboardProps } from './portal-dashboard';
+import { TestDetails } from './test-history';
+import type { TestDetailsProps } from './test-history';
 
 const portals = {
     parent: {
@@ -41,7 +43,8 @@ type Portal = keyof typeof portals;
 
 type Props =
     | { view: 'home'; portal_urls: Partial<Record<Portal, string>> }
-    | DashboardProps;
+    | DashboardProps
+    | TestDetailsProps;
 
 function MockTestsBanner() {
     return (
@@ -243,6 +246,10 @@ function PortalEntryCard({
 }
 
 export default function MockTestPortal(props: Props) {
+    if (props.view === 'test') {
+        return <TestDetails {...props} />;
+    }
+
     if (props.view === 'portal') {
         return <PortalDashboard key={props.portal} {...props} />;
     }

@@ -10,6 +10,7 @@ use App\Support\MockTests\MockTestPortals;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -50,11 +51,16 @@ class MockTestPortalController extends Controller
 
         $tab = match (true) {
             ! $test => 'students',
-            $request->query('tab') === 'results' => 'results',
             $request->query('tab') === 'pending' && $parent => 'pending',
-            $parent || ! $manage || $request->query('tab') === 'tests' => 'tests',
+            $parent || ! $manage || in_array($request->query('tab'), ['tests', 'results'], true) => 'tests',
             default => 'students',
         };
+
+        if ($request->has('test')) {
+            abort_unless($test, 403);
+
+            return $this->testDetails($request, $portal, $child?->id, $tab);
+        }
 
         $roster = $manage ? $this->portals->students($portal) : null;
         $attempts = $test && $tab !== 'students' ? $this->attempts($request, $portal, $child?->id) : null;
@@ -111,41 +117,87 @@ class MockTestPortalController extends Controller
         }
 
         if ($attempts) {
-            $groupTests = ! $parent && $tab === 'tests';
-            $props['history'] = (clone $attempts)
-                ->when($groupTests, fn ($query) => $query
-                    ->whereIn('id', (clone $attempts)->selectRaw('MIN(id)')->groupByRaw('COALESCE(assignment_id, id)'))
-                    ->with(['assignment' => fn ($assignment) => $assignment->select('id')->withCount([
-                        'attempts', 'attempts as completed' => fn ($rows) => $rows->whereNotNull('submitted_at'),
-                    ])]))
-                ->when($tab === 'results', fn ($query) => $query->whereNotNull('submitted_at'))
-                ->when($tab === 'pending', fn ($query) => $query->whereNull('submitted_at'))
-                ->select('id', 'assignment_id', 'student_name', 'context', 'score', 'created_at', 'submitted_at', 'expires_at')
-                ->selectRaw($this->questionCount().' as question_count')
+            $props['history'] = $this->tests($attempts)
+                ->when($tab === 'pending', fn ($query) => $query->whereColumn('completed', '<', 'students'))
                 ->latest()->orderByDesc('id')->paginate(12)->withQueryString()
-                ->through(fn (MockTestAttempt $attempt) => [
-                    'id' => $attempt->id,
-                    'url' => $attempt->assignment_id && (! $attempt->submitted_at || $groupTests)
-                        ? null : route('customer.mock-tests.attempts.show', $attempt, false),
-                    'assigned' => (bool) $attempt->assignment_id,
-                    'group' => $groupTests && $attempt->assignment_id ? [
-                        'section' => $attempt->context['section'],
-                        'students' => $attempt->assignment->attempts_count,
-                        'completed' => $attempt->assignment->completed,
-                    ] : null,
-                    'student' => $attempt->student_name,
-                    'subject' => $attempt->context['subject'],
-                    'chapter' => $attempt->context['chapter_number'] ?? $attempt->context['chapter'],
-                    'class' => $attempt->context['class'],
-                    'date' => $attempt->created_at->toISOString(),
-                    'score' => $attempt->marks(),
-                    'total' => $attempt->context['total_marks'] ?? (int) $attempt->question_count,
-                    'question_count' => (int) $attempt->question_count,
-                    'expired' => $attempt->submitted_at === null && $attempt->expires_at?->isPast(),
-                ]);
+                ->through(fn (MockTestAttempt $row) => $this->summary($row, $parent));
         }
 
         return Inertia::render('customer/mock-tests/portal', $props);
+    }
+
+    // Count only visible recipients. A standalone practice attempt is its own one-student test.
+    private function tests(Builder $attempts): Builder
+    {
+        $groups = (clone $attempts)
+            ->selectRaw('MIN(id) as sample_id, COUNT(*) as students, COUNT(submitted_at) as completed')
+            ->groupByRaw('COALESCE(assignment_id, id)');
+
+        return MockTestAttempt::query()
+            ->joinSub($groups, 'progress', 'progress.sample_id', '=', 'mock_test_attempts.id')
+            ->select('id', 'assignment_id', 'student_name', 'context', 'created_at', 'students', 'completed')
+            ->selectRaw($this->questionCount().' as question_count');
+    }
+
+    private function summary(MockTestAttempt $row, bool $parent): array
+    {
+        return [
+            'id' => $row->assignment_id ?? $row->id,
+            'assigned' => (bool) $row->assignment_id,
+            'group' => [
+                'section' => $row->context['section'] ?? null,
+                'students' => (int) $row->students,
+                'completed' => (int) $row->completed,
+            ],
+            'student' => $parent || ! $row->assignment_id ? $row->student_name : null,
+            'subject' => $row->context['subject'],
+            'chapter' => $row->context['chapter_number'] ?? $row->context['chapter'],
+            'class' => $row->context['class'],
+            'date' => $row->created_at->toISOString(),
+            'total' => $row->context['total_marks'] ?? (int) $row->question_count,
+            'question_count' => (int) $row->question_count,
+        ];
+    }
+
+    private function testDetails(Request $request, string $portal, ?int $childId, string $tab): Response
+    {
+        $id = $request->query('test');
+        abort_unless(is_string($id) && Str::isUuid($id), 404);
+        $attempts = $this->attempts($request, $portal, $childId)
+            ->where(fn ($query) => $query->where('assignment_id', $id)
+                ->orWhere(fn ($single) => $single->whereNull('assignment_id')->whereKey($id)));
+        $row = $this->tests($attempts)->firstOrFail();
+        $back = [
+            'portal' => $portal, 'tab' => $tab === 'pending' ? 'pending' : 'tests', 'child' => $childId,
+            'students_page' => $request->integer('students_page') ?: null,
+            'page' => $request->integer('page') ?: null,
+        ];
+
+        return Inertia::render('customer/mock-tests/portal', [
+            'view' => 'test',
+            'portal' => $portal,
+            'portal_url' => route('customer.mock-tests.portal.show', $back, false),
+            'test' => $this->summary($row, $portal === 'parent'),
+            'results' => $attempts->select('id', 'student_name', 'assignment_id', 'context', 'score', 'submitted_at', 'expires_at')
+                ->selectRaw($this->questionCount().' as question_count')
+                ->orderBy('student_name')->orderBy('id')->paginate(24, pageName: 'results_page')->withQueryString()
+                ->through(fn (MockTestAttempt $attempt) => [
+                    'id' => $attempt->id,
+                    'student' => $attempt->student_name,
+                    'score' => $attempt->marks(),
+                    'percentage' => $attempt->score === null ? null : (int) round($attempt->score * 100 / max(1, $attempt->question_count)),
+                    'submitted_at' => $attempt->submitted_at?->toISOString(),
+                    'expired' => ! $attempt->submitted_at && $attempt->expires_at?->isPast(),
+                    'url' => $attempt->assignment_id && ! $attempt->submitted_at
+                        ? null : route('customer.mock-tests.attempts.show', [
+                            'attempt' => $attempt,
+                            'all_children' => $portal === 'parent' && ! $childId ? 1 : null,
+                            'page' => $back['page'],
+                            'students_page' => $back['students_page'],
+                            'results_page' => $request->integer('results_page') ?: null,
+                        ], false),
+                ]),
+        ]);
     }
 
     private function attempts(Request $request, string $portal, ?int $childId): Builder
