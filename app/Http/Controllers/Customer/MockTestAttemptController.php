@@ -165,7 +165,7 @@ class MockTestAttemptController extends Controller
                     'page' => $request->integer('page') ?: null,
                     'students_page' => $request->integer('students_page') ?: null,
                     'results_page' => $request->integer('results_page') ?: null,
-                ], false),
+                ] + $this->portals->resultFilters(), false),
             ]);
         }
 

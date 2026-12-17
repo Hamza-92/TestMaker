@@ -131,11 +131,12 @@ class MockTestPortalController extends Controller
     {
         $groups = (clone $attempts)
             ->selectRaw('MIN(id) as sample_id, COUNT(*) as students, COUNT(submitted_at) as completed')
+            ->selectRaw('AVG(CASE WHEN submitted_at IS NOT NULL THEN score END) as average_correct')
             ->groupByRaw('COALESCE(assignment_id, id)');
 
         return MockTestAttempt::query()
             ->joinSub($groups, 'progress', 'progress.sample_id', '=', 'mock_test_attempts.id')
-            ->select('id', 'assignment_id', 'student_name', 'context', 'created_at', 'students', 'completed')
+            ->select('id', 'assignment_id', 'student_name', 'context', 'created_at', 'students', 'completed', 'average_correct')
             ->selectRaw($this->questionCount().' as question_count');
     }
 
@@ -167,6 +168,30 @@ class MockTestPortalController extends Controller
             ->where(fn ($query) => $query->where('assignment_id', $id)
                 ->orWhere(fn ($single) => $single->whereNull('assignment_id')->whereKey($id)));
         $row = $this->tests($attempts)->firstOrFail();
+        $classTest = $portal === 'school' && $row->students > 1;
+        $filters = $classTest ? $this->portals->resultFilters() : [];
+        $sections = [];
+        $roster = $classTest && $this->portals->canManage();
+        if ($roster) {
+            // Keep historical submissions even if the student has since left the class.
+            $students = $this->portals->students($portal)->where('class_id', $row->context['class_id'])
+                ->select('id as roster_id', 'section', 'roll_number');
+            $attempts->leftJoinSub($students, 'roster', 'roster.roster_id', '=', 'mock_test_attempts.student_id');
+            $sections = (clone $attempts)->whereNotNull('section')->distinct()->orderBy('section')->pluck('section');
+        }
+        if (isset($filters['search'])) {
+            $term = '%'.$filters['search'].'%';
+            $attempts->where(fn ($query) => $query->where('student_name', 'like', $term)
+                ->when($roster, fn ($query) => $query->orWhere('roll_number', 'like', $term)));
+        }
+        if (isset($filters['section'])) {
+            $attempts->where('section', $filters['section']);
+        }
+        if (($filters['status'] ?? '') === 'submitted') {
+            $attempts->whereNotNull('submitted_at');
+        } elseif (isset($filters['status'])) {
+            $attempts->whereNull('submitted_at');
+        }
         $back = [
             'portal' => $portal, 'tab' => $tab === 'pending' ? 'pending' : 'tests', 'child' => $childId,
             'students_page' => $request->integer('students_page') ?: null,
@@ -178,12 +203,22 @@ class MockTestPortalController extends Controller
             'portal' => $portal,
             'portal_url' => route('customer.mock-tests.portal.show', $back, false),
             'test' => $this->summary($row, $portal === 'parent'),
+            'average' => $row->average_correct === null ? null : (int) round($row->average_correct * 100 / max(1, $row->question_count)),
+            'filters' => $filters,
+            'sections' => $sections,
+            'can_search_roll' => $roster,
             'results' => $attempts->select('id', 'student_name', 'assignment_id', 'context', 'score', 'submitted_at', 'expires_at')
+                ->when($roster, fn ($query) => $query->addSelect('section', 'roll_number'))
+                ->when(! $classTest, fn ($query) => $query->addSelect('answers'))
                 ->selectRaw($this->questionCount().' as question_count')
                 ->orderBy('student_name')->orderBy('id')->paginate(24, pageName: 'results_page')->withQueryString()
                 ->through(fn (MockTestAttempt $attempt) => [
                     'id' => $attempt->id,
                     'student' => $attempt->student_name,
+                    'section' => $attempt->section ?? null,
+                    'roll_number' => $attempt->roll_number ?? null,
+                    'correct' => ! $classTest && $attempt->submitted_at ? $attempt->score : null,
+                    'answered' => ! $classTest && $attempt->submitted_at ? count($attempt->answers) : null,
                     'score' => $attempt->marks(),
                     'percentage' => $attempt->score === null ? null : (int) round($attempt->score * 100 / max(1, $attempt->question_count)),
                     'submitted_at' => $attempt->submitted_at?->toISOString(),
@@ -195,7 +230,7 @@ class MockTestPortalController extends Controller
                             'page' => $back['page'],
                             'students_page' => $back['students_page'],
                             'results_page' => $request->integer('results_page') ?: null,
-                        ], false),
+                        ] + $filters, false),
                 ]),
         ]);
     }

@@ -47,8 +47,4 @@
         break-inside: avoid;
         box-shadow: none !important;
     }
-
-    [data-mock-test-answer-grid] {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
 }

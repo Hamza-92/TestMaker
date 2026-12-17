@@ -7,17 +7,22 @@ export function BilingualContent({
     english,
     urdu,
     prompt = false,
+    sideBySide = false,
 }: {
     english: string | null;
     urdu: string | null;
     prompt?: boolean;
+    sideBySide?: boolean;
 }) {
     const hasUrduTitle = english !== null && /\p{Script=Arabic}/u.test(english);
 
     return (
         <span
             className={cn(
-                'block min-w-0 space-y-1 break-words',
+                'min-w-0 break-words',
+                sideBySide && english && urdu && urdu !== english
+                    ? 'grid grid-cols-2 items-center gap-x-3 sm:gap-x-5'
+                    : 'block space-y-1',
                 !prompt && 'text-sm',
             )}
         >
@@ -25,7 +30,13 @@ export function BilingualContent({
                 <span
                     dir="auto"
                     lang={hasUrduTitle ? 'ur' : undefined}
-                    className={cn('block text-left', hasUrduTitle && urduFont)}
+                    className={cn(
+                        'block min-w-0 text-left',
+                        hasUrduTitle && urduFont,
+                        sideBySide &&
+                            hasUrduTitle &&
+                            'text-right text-lg leading-8',
+                    )}
                 >
                     <QuestionContent as="span" value={english} />
                 </span>
@@ -35,7 +46,8 @@ export function BilingualContent({
                     lang="ur"
                     dir="rtl"
                     className={cn(
-                        'block text-start leading-loose',
+                        'block min-w-0 text-start',
+                        sideBySide ? 'leading-8' : 'leading-loose',
                         urduFont,
                         prompt ? 'text-xl' : 'text-lg',
                     )}

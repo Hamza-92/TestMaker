@@ -63,6 +63,18 @@ class MockTestPortals
         return $user->isSchoolOwner() || $user->hasTeacherPermission(TeacherPermission::UseMockTests->value);
     }
 
+    // Carry the same filters through a result card and its return link.
+    public function resultFilters(): array
+    {
+        $status = request()->query('status');
+
+        return array_filter([
+            'search' => mb_substr(trim(request()->string('search')), 0, 100),
+            'section' => $this->canManage() ? mb_substr(trim(request()->string('section')), 0, 40) : '',
+            'status' => in_array($status, ['submitted', 'pending'], true) ? $status : '',
+        ], fn ($value) => $value !== '');
+    }
+
     public function students(string $portal): Builder
     {
         abort_unless($this->canManage(), 403);

@@ -459,7 +459,8 @@ it('assigns one shared test across sections, isolates students and scores one su
         ->where('history.data.0.id', $one->assignment_id)->missing('history.data.0.score'));
     $details = "/mock-tests/portal/school?tab=tests&test=$one->assignment_id";
     $this->get($details)->assertInertia(fn (Assert $page) => $page->where('view', 'test')
-        ->has('results.data', 2)->where('results.data.0.url', null)->missing('results.data.0.answers'));
+        ->has('results.data', 2)->where('results.data.0.url', null)->missing('results.data.0.answers')
+        ->where('average', null)->where('sections', ['A', 'B'])->where('results.data.0.roll_number', '01'));
     $this->get("/mock-tests/portal/school?test=$one->id")->assertNotFound();
     $this->get('/mock-tests/portal/school?test='.Str::uuid())->assertNotFound();
     $this->get("/mock-tests/attempts/$one->id")->assertNotFound();
@@ -487,6 +488,16 @@ it('assigns one shared test across sections, isolates students and scores one su
     $this->get($details)->assertInertia(fn (Assert $page) => $page->where('test.group.completed', 1)
         ->where('results.data.0.score', 7.5)->where('results.data.0.url', "/mock-tests/attempts/$one->id")
         ->where('results.data.1.score', null)->where('results.data.1.url', null));
+    $this->get($details.'&status=pending&section=B&search=01')->assertInertia(fn (Assert $page) => $page
+        ->has('results.data', 1)->where('results.data.0.student', 'Student B')->where('average', 50)
+        ->where('test.group.students', 2)->where('test.group.completed', 1)->has('sections', 2));
+    $this->get($details.'&status=submitted&search=Student')->assertInertia(fn (Assert $page) => $page
+        ->has('results.data', 1)->where('results.data.0.percentage', 50)
+        ->where('results.data.0.url', "/mock-tests/attempts/$one->id?search=Student&status=submitted"));
+    $this->get("/mock-tests/attempts/$one->id?search=Student&status=submitted")->assertInertia(fn (Assert $page) => $page
+        ->where('portal_url', $details.'&search=Student&status=submitted'));
+    $this->get($details.'&status=pending&section=A')->assertInertia(fn (Assert $page) => $page
+        ->has('results.data', 0)->where('average', 50));
     $this->get("/mock-tests/attempts/$one->id")->assertInertia(fn (Assert $page) => $page
         ->where('attempt.marks', 7.5)->where('attempt.total_marks', 15)->where('attempt.score', 1)
         ->where('portal_url', $details));
@@ -527,11 +538,13 @@ it('restricts parent assignment to one selected active child and validates class
         ->where('history.data.0.group.completed', 0)->where('stats.pending', 1));
     $this->get("/mock-tests/portal/parent?test=$id&child=$other->id")->assertNotFound();
     $this->get("/mock-tests/portal/parent?test=$id&child=$child->id")->assertInertia(fn (Assert $page) => $page
-        ->where('test.student', 'Alex')->has('results.data', 1)->where('results.data.0.url', null));
+        ->where('test.student', 'Alex')->has('results.data', 1)->where('results.data.0.url', null)
+        ->where('results.data.0.answered', null)->missing('results.data.0.answers'));
     $attempt = $child->assignedAttempts()->sole();
-    $attempt->update(['submitted_at' => now(), 'score' => 1]);
+    $attempt->update(['submitted_at' => now(), 'score' => 1, 'answers' => [1 => '2']]);
     $this->get("/mock-tests/portal/parent?test=$id&child=$child->id")->assertInertia(fn (Assert $page) => $page
         ->where('test.group.completed', 1)->where('results.data.0.percentage', 100)
+        ->where('results.data.0.correct', 1)->where('results.data.0.answered', 1)->missing('results.data.0.answers')
         ->where('results.data.0.url', "/mock-tests/attempts/$attempt->id")
         ->where('portal_url', "/mock-tests/portal/parent?tab=tests&child=$child->id"));
     $this->get("/mock-tests/attempts/$attempt->id")->assertInertia(fn (Assert $page) => $page
@@ -539,6 +552,39 @@ it('restricts parent assignment to one selected active child and validates class
     $this->subscription->update(['allow_mock_tests' => false]);
     $this->get('/mock-tests/tests/create')->assertForbidden();
     $this->postJson($url, $input)->assertForbidden();
+});
+
+it('filters class results across pages without exposing roster details to a test-only teacher', function () {
+    mockAttemptQuestion($this->chapter);
+    mockAttemptQuestion($this->chapter);
+    $this->subscription->update(['allow_teachers' => true, 'max_teachers' => 5]);
+    $teacher = User::factory()->create([
+        'user_type' => UserType::Teacher, 'school_id' => $this->customer->id,
+        'teacher_permissions' => [TeacherPermission::UseMockTests->value], 'access_scope' => null,
+    ]);
+    $this->actingAs($this->customer);
+    $this->post('/mock-tests/students', [
+        'name' => 'Alex', 'class_id' => $this->grade->id, 'section' => 'A', 'roll_number' => 'R01', 'password' => '123456',
+    ])->assertSessionHasNoErrors();
+    $first = MockTestStudent::sole();
+    foreach (range(2, 25) as $number) {
+        $first->replicate()->forceFill([
+            'name' => "Student $number", 'username' => "member$number", 'roll_number' => "R$number", 'section' => 'B',
+        ])->save();
+    }
+    $this->actingAs($teacher)->post('/mock-tests/tests', assignmentInput($this))->assertSessionHasNoErrors();
+    $details = '/mock-tests/portal/school?test='.MockTestAssignment::sole()->id;
+    $first->assignedAttempts()->sole()->update(['submitted_at' => now(), 'score' => 0]);
+    $this->get($details.'&section=A')->assertInertia(fn (Assert $page) => $page
+        ->where('test.group.students', 25)->where('average', 0)->where('can_search_roll', false)
+        ->has('sections', 0)->has('results.data', 24)->where('results.total', 25)
+        ->where('results.data.0.roll_number', null)->where('results.data.0.section', null));
+    $this->get($details.'&search=R01')->assertInertia(fn (Assert $page) => $page->has('results.data', 0));
+    $this->actingAs($this->customer)->get($details.'&search=R25')->assertInertia(fn (Assert $page) => $page
+        ->has('results.data', 1)->where('results.data.0.student', 'Student 25')->where('results.data.0.section', 'B'));
+    $this->delete("/mock-tests/students/$first->id")->assertRedirect();
+    $this->get($details.'&status=submitted')->assertInertia(fn (Assert $page) => $page
+        ->has('results.data', 1)->where('results.data.0.student', 'Alex')->where('results.data.0.roll_number', null));
 });
 
 it('requires test creation permission and class access while keeping the student roster private', function () {
