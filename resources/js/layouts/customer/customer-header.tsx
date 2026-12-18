@@ -3,12 +3,16 @@ import {
     BellIcon,
     ChevronDownIcon,
     ExternalLinkIcon,
+    HeadsetIcon,
     LogOutIcon,
+    MailIcon,
     MenuIcon,
+    MessageCircleIcon,
     MonitorIcon,
     MoonIcon,
     PanelLeftCloseIcon,
     PanelLeftOpenIcon,
+    PhoneIcon,
     SearchIcon,
     SettingsIcon,
     SunIcon,
@@ -24,6 +28,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAppearance } from '@/hooks/use-appearance';
 import type { Appearance } from '@/hooks/use-appearance';
+import { CONTACT_EMAIL, PUBLIC_CONTACT_PHONES } from '@/lib/contact';
 import { useCustomerSidebar } from './customer-layout';
 
 function greeting(): string {
@@ -137,7 +142,71 @@ function LogoutMenuItem() {
     );
 }
 
-function UserMenu({ qatOnly }: { qatOnly: boolean }) {
+function SupportMenu() {
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger
+                aria-label="Need help?"
+                title="Contact TestMaker"
+                className="mr-1 flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-brand-50 px-2.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 data-[state=open]:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
+            >
+                <HeadsetIcon className="size-4" />
+                <span className="hidden sm:inline">Need help?</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+                align="end"
+                sideOffset={8}
+                collisionPadding={10}
+                className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-72 max-w-[calc(100vw-20px)] overflow-y-auto rounded-xl p-2 shadow-lg"
+            >
+                <DropdownMenuLabel className="px-2 py-2 text-sm font-semibold">
+                    Contact TestMaker
+                </DropdownMenuLabel>
+                <DropdownMenuItem asChild>
+                    <a
+                        href={`mailto:${CONTACT_EMAIL}`}
+                        className="min-h-10 cursor-pointer rounded-lg text-[13px] font-medium"
+                    >
+                        <MailIcon className="text-brand-600 dark:text-brand-300" />
+                        {CONTACT_EMAIL}
+                    </a>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {PUBLIC_CONTACT_PHONES.map((phone) => (
+                    <div
+                        key={phone.tel}
+                        className="flex items-center gap-1 py-0.5"
+                    >
+                        <DropdownMenuItem asChild>
+                            <a
+                                href={`tel:${phone.tel}`}
+                                aria-label={`Call ${phone.display}`}
+                                className="min-h-10 flex-1 cursor-pointer rounded-lg text-[13px] font-medium tabular-nums"
+                            >
+                                <PhoneIcon className="text-brand-600 dark:text-brand-300" />
+                                {phone.display}
+                            </a>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                            <a
+                                href={`https://wa.me/${phone.whatsapp}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`WhatsApp ${phone.display} (opens in a new tab)`}
+                                className="min-h-10 cursor-pointer rounded-lg text-xs font-semibold text-emerald-700 focus:bg-emerald-50 focus:text-emerald-800 dark:text-emerald-300 dark:focus:bg-emerald-950 dark:focus:text-emerald-200"
+                            >
+                                <MessageCircleIcon className="text-current" />
+                                WhatsApp
+                            </a>
+                        </DropdownMenuItem>
+                    </div>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+function UserMenu({ showSettings }: { showSettings: boolean }) {
     const page = usePage<{ auth: { user: Record<string, unknown> } }>();
     const user = page.props.auth.user;
     const name = user.name as string;
@@ -181,7 +250,7 @@ function UserMenu({ qatOnly }: { qatOnly: boolean }) {
                         Profile
                     </Link>
                 </DropdownMenuItem>
-                {!qatOnly && (
+                {showSettings && (
                     <DropdownMenuItem asChild>
                         <Link
                             href="/customer/settings"
@@ -199,7 +268,7 @@ function UserMenu({ qatOnly }: { qatOnly: boolean }) {
     );
 }
 
-export function CustomerHeader() {
+export function CustomerHeader({ mockOnly }: { mockOnly: boolean }) {
     const page = usePage<{
         auth: {
             user: Record<string, unknown>;
@@ -223,7 +292,28 @@ export function CustomerHeader() {
             data-customer-header
             className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3 dark:border-slate-800 dark:bg-slate-900 md:px-5"
         >
-            <SidebarToggle />
+            {mockOnly ? (
+                <Link
+                    href="/mock-tests"
+                    aria-label="TestMaker Mock Tests home"
+                    className="flex shrink-0 items-center gap-2 rounded-lg text-sm font-bold text-slate-900 dark:text-white"
+                >
+                    <span className="grid size-8 place-items-center rounded-lg bg-brand-600 text-white">
+                        T
+                    </span>
+                    <span
+                        className={
+                            isImpersonating || isTeacherImpersonating
+                                ? 'hidden sm:inline'
+                                : undefined
+                        }
+                    >
+                        TestMaker
+                    </span>
+                </Link>
+            ) : (
+                <SidebarToggle />
+            )}
 
             {/* ── Greeting ───────────────────────────────────────────────────── */}
             <p className="hidden min-w-0 flex-1 truncate text-sm text-slate-500 dark:text-slate-400 lg:block">
@@ -233,7 +323,7 @@ export function CustomerHeader() {
                 </span>
             </p>
 
-            {!qatOnly && page.props.legacyWebsiteUrl && (
+            {!mockOnly && !qatOnly && page.props.legacyWebsiteUrl && (
                 <a
                     href="/site-switch/to-old"
                     target="_blank"
@@ -251,7 +341,7 @@ export function CustomerHeader() {
             )}
 
             {/* ── Search ─────────────────────────────────────────────────────── */}
-            {qatOnly ? (
+            {qatOnly || mockOnly ? (
                 <div className="flex-1 lg:hidden" />
             ) : (
                 <div className="relative min-w-0 flex-1 lg:max-w-xs">
@@ -286,10 +376,11 @@ export function CustomerHeader() {
                         Return to School
                     </button>
                 )}
-                {!qatOnly && <NotificationBell />}
+                {mockOnly && <SupportMenu />}
+                {!mockOnly && !qatOnly && <NotificationBell />}
                 <AppearanceToggle />
                 <div className="mx-1.5 h-5 w-px bg-slate-200 dark:bg-slate-700" />
-                <UserMenu qatOnly={qatOnly} />
+                <UserMenu showSettings={!qatOnly && !mockOnly} />
             </div>
         </header>
     );

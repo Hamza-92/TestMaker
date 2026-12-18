@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 
 class QuestionSubmissionCatalog
 {
-    public function scopes(?array $access, bool $activeOnly = false): array
+    public function scopes(?array $access, bool $activeOnly = false, bool $withMedium = false): array
     {
         $activeOnly = $activeOnly || $access !== null;
 
@@ -29,6 +29,13 @@ class QuestionSubmissionCatalog
                 ->where('classes.status', 1)->where('subjects.status', 1))
             ->select(['chapter_scopes.pattern_id', 'chapter_scopes.class_id', 'chapter_scopes.subject_id', 'patterns.name as pattern',
                 'classes.name as class_name', 'subjects.name_eng as subject', 'subjects.name_ur as subject_ur'])
+            ->when($withMedium, fn ($query) => $query
+                ->leftJoin('class_subjects', fn ($join) => $join
+                    ->on('class_subjects.pattern_id', 'chapter_scopes.pattern_id')
+                    ->on('class_subjects.class_id', 'chapter_scopes.class_id')
+                    ->on('class_subjects.subject_id', 'chapter_scopes.subject_id'))
+                ->leftJoin('mediums', 'mediums.id', 'class_subjects.medium_id')
+                ->addSelect('mediums.name as medium'))
             ->orderBy('patterns.sort_order')->orderBy('patterns.id')
             ->orderBy('classes.sort_order')->orderBy('classes.id')
             ->orderBy('subjects.name_eng')->orderBy('subjects.id')

@@ -6,6 +6,7 @@ use App\Concerns\HasPermissions;
 use App\Enums\AccountType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Support\MockTests\MockTestPlans;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -24,7 +25,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
     'school_name', 'logo',
     'user_type', 'school_id', 'status', 'account_type', 'created_by',
     'teacher_permissions', 'access_scope', 'teacher_expires_on',
-    'qat_trial_ends_on',
+    'qat_trial_ends_on', 'mock_test_parent',
 ])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
@@ -48,6 +49,7 @@ class User extends Authenticatable
             'qat_trial_ends_on' => 'date',
             'qat_trial_papers_used' => 'integer',
             'payment_hold_at' => 'datetime',
+            'mock_test_parent' => 'boolean',
         ];
     }
 
@@ -80,6 +82,11 @@ class User extends Authenticatable
         return $this->isCustomer();
     }
 
+    public function isMockTestParent(): bool
+    {
+        return $this->isCustomer() && $this->mock_test_parent;
+    }
+
     public function isActive(): bool
     {
         return $this->status === UserStatus::Active;
@@ -96,11 +103,16 @@ class User extends Authenticatable
         return $subscription !== null && $subscription->isActive() && ! $subscription->started_at?->isFuture();
     }
 
-    public function schoolAllowsMockTests(): bool
+    public function schoolAllowsMockTests(?string $portal = null): bool
     {
-        $subscription = $this->activeSchoolSubscription();
+        $plans = MockTestPlans::for($this);
 
-        return $subscription?->allowsMockTests() && (! $this->isTeacher() || $subscription->allow_teachers);
+        return $portal === null ? $plans->available() !== [] : $plans->has($portal);
+    }
+
+    public function canViewMockTests(): bool
+    {
+        return $this->schoolAllowsMockTests() || MockTestPlans::for($this)->archives() !== [];
     }
 
     public function hasTeacherPermission(string $permission): bool
@@ -184,7 +196,7 @@ class User extends Authenticatable
     /** Active subscription. */
     public function activeSubscription(): HasMany
     {
-        return $this->subscriptions()->where('status', 'active')
+        return $this->subscriptions()->where('mock_only', false)->where('status', 'active')
             ->latest('started_at')->orderByDesc('id');
     }
 

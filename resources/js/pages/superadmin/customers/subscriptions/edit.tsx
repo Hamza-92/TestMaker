@@ -10,6 +10,8 @@ import {
     UsersIcon,
 } from 'lucide-react';
 import { useRef } from 'react';
+import { MockPortalAccess  } from '@/components/mock-portal-access';
+import type {PortalSettings} from '@/components/mock-portal-access';
 import { HierarchicalAccessControl } from '@/components/subscription-access-control';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -44,7 +46,8 @@ interface SubscriptionData {
     status: string;
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
-    allow_mock_tests: boolean;
+    mock_only: boolean;
+    mock_portals: PortalSettings;
     allow_qat_tests: boolean;
     allow_subjective_answers: boolean;
     max_teachers: number | null;
@@ -76,7 +79,8 @@ interface FormData {
     access_scope: SubscriptionAccessScope | null;
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
-    allow_mock_tests: boolean;
+    mock_only: boolean;
+    mock_portals: string;
     allow_qat_tests: boolean;
     allow_subjective_answers: boolean;
     max_teachers: string;
@@ -223,7 +227,8 @@ export default function EditCustomerSubscription({ customer, subscription, planN
         access_scope: subscription.access_scope,
         allow_teachers: subscription.allow_teachers,
         allow_online_mcq_tests: subscription.allow_online_mcq_tests,
-        allow_mock_tests: subscription.allow_mock_tests,
+        mock_only: subscription.mock_only,
+        mock_portals: JSON.stringify({...subscription.mock_portals}),
         allow_qat_tests: subscription.allow_qat_tests,
         allow_subjective_answers: subscription.allow_subjective_answers,
         max_teachers: subscription.max_teachers != null ? String(subscription.max_teachers) : '',
@@ -291,6 +296,9 @@ export default function EditCustomerSubscription({ customer, subscription, planN
 
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                             <Field label="Plan Name" required error={errors.name}>
+                                {data.mock_only ? (
+                                    <Input value={data.name} required maxLength={255} onChange={(e) => setData('name', e.target.value)} />
+                                ) : (
                                 <Select value={data.name} onValueChange={(value) => setData('name', value)}>
                                     <SelectTrigger className="w-full">
                                         <SelectValue placeholder="Select plan name" />
@@ -304,6 +312,7 @@ export default function EditCustomerSubscription({ customer, subscription, planN
                                         ))}
                                     </SelectContent>
                                 </Select>
+                                )}
                             </Field>
 
                             <Field label="Amount" required error={errors.amount}>
@@ -380,6 +389,7 @@ export default function EditCustomerSubscription({ customer, subscription, planN
                                 </Select>
                             </Field>
 
+                            {!data.mock_only && <>
                             <ToggleField
                                 icon={<ClipboardListIcon />}
                                 label="Question Based"
@@ -474,15 +484,6 @@ export default function EditCustomerSubscription({ customer, subscription, planN
 
                             <ToggleField
                                 icon={<ClipboardListIcon />}
-                                label="Mock Tests"
-                                checked={data.allow_mock_tests}
-                                onCheckedChange={(checked) =>
-                                    setData('allow_mock_tests', checked)
-                                }
-                            />
-
-                            <ToggleField
-                                icon={<ClipboardListIcon />}
                                 label="Subjective Answers"
                                 checked={data.allow_subjective_answers}
                                 onCheckedChange={(checked) => setData('allow_subjective_answers', checked)}
@@ -493,11 +494,12 @@ export default function EditCustomerSubscription({ customer, subscription, planN
                                 checked={data.allow_qat_tests}
                                 onCheckedChange={(checked) => setData('allow_qat_tests', checked)}
                             />
+                            </>}
                         </div>
                     </div>
 
                     {/* ── Access Control ─────────────────────────────────────── */}
-                    <HierarchicalAccessControl
+                    {!data.mock_only && <HierarchicalAccessControl
                         patterns={patterns}
                         classes={classes}
                         subjects={subjects}
@@ -506,6 +508,16 @@ export default function EditCustomerSubscription({ customer, subscription, planN
                         value={data.access_scope}
                         onChange={(val) => setData('access_scope', val)}
                         error={errors.access_scope}
+                    />}
+
+                    <MockPortalAccess
+                        customerId={customer.id}
+                        standalone={data.mock_only}
+                        standardScope={data.access_scope}
+                        value={data.mock_portals}
+                        onChange={(value) => setData('mock_portals', value)}
+                        error={errors.mock_portals}
+                        catalog={{ patterns, classes, subjects, patternClassMap, classSubjectMap }}
                     />
 
                     {/* ── Actions ──────────────────────────────────────────────── */}

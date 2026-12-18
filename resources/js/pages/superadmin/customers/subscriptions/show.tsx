@@ -20,6 +20,7 @@ import {
     XIcon,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { PortalSettings } from '@/components/mock-portal-access';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -93,7 +94,9 @@ interface Subscription {
     status: SubscriptionStatus;
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
-    allow_mock_tests: boolean;
+    mock_only: boolean;
+    mock_portals: PortalSettings;
+    portal_overviews: Record<string,AccessOverviewPattern[]>;
     allow_qat_tests: boolean;
     allow_subjective_answers: boolean;
     max_teachers: number | null;
@@ -791,9 +794,9 @@ export default function ShowSubscription({
                         <InfoCell
                             label="Mock Tests"
                             value={
-                                subscription.allow_mock_tests
-                                    ? 'Enabled'
-                                    : 'Disabled'
+                                Object.entries(subscription.mock_portals).map(([portal, config]) =>
+                                    (portal === 'parent' ? 'Parent' : 'School') + ' · ' + (config.limit ?? 'Unlimited') + (config.inherit ? ' (shared curriculum)' : ' (separate curriculum)')
+                                ).join(' / ') || 'Disabled'
                             }
                         />
                         <InfoCell
@@ -840,8 +843,15 @@ export default function ShowSubscription({
                     icon={<LayoutGridIcon className="size-4" />}
                     title="Access"
                 >
-                    <div className="p-5">
-                        <AccessOverviewPanel subscription={subscription} />
+                    <div className="space-y-4 p-5">
+                        {!subscription.mock_only && <AccessOverviewPanel subscription={subscription} />}
+                        {Object.entries(subscription.mock_portals).map(([portal, config]) => (
+                            <div key={portal} className="space-y-2">
+                                <h3 className="text-sm font-semibold">{portal === "parent" ? "Parent" : "School"} Portal · {config.limit ?? "Unlimited"} {portal === "parent" ? "children" : "students"}</h3>
+                                {config.inherit ? <p className="text-sm text-muted-foreground">Uses Standard Paper access</p> : <AccessOverviewPanel subscription={{...subscription, access_scope: config.scope, access_overview: subscription.portal_overviews[portal] ?? []}} />}
+                                {Object.keys(config.chapters).length > 0 && <p className="text-sm text-muted-foreground">Subjects with chapter restrictions · {Object.keys(config.chapters).length}</p>}
+                            </div>
+                        ))}
                     </div>
                 </SectionCard>
 

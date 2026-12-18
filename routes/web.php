@@ -4,8 +4,11 @@ use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Customer\ActivityController;
 use App\Http\Controllers\Customer\AnnouncementController as CustomerAnnouncementController;
 use App\Http\Controllers\Customer\GeneratePaperController;
+use App\Http\Controllers\Customer\MockTestAssignmentController;
 use App\Http\Controllers\Customer\MockTestAttemptController;
 use App\Http\Controllers\Customer\MockTestPickerController;
+use App\Http\Controllers\Customer\MockTestPortalController;
+use App\Http\Controllers\Customer\MockTestStudentController;
 use App\Http\Controllers\Customer\OnlineTestAttemptController;
 use App\Http\Controllers\Customer\OnlineTestController;
 use App\Http\Controllers\Customer\PaperController;
@@ -18,6 +21,7 @@ use App\Http\Controllers\Customer\QatPaperController as CustomerQatPaperControll
 use App\Http\Controllers\Customer\QuestionUsageHistoryController;
 use App\Http\Controllers\Customer\TeacherController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\MockTestStudentSessionController;
 use App\Http\Controllers\PublicOnlineTestController;
 use App\Http\Controllers\PublicPricingController;
 use App\Http\Controllers\PublicQatController;
@@ -73,7 +77,10 @@ use App\Http\Controllers\Superadmin\TrialSettingController;
 use App\Http\Controllers\Superadmin\UserPermissionController;
 use App\Http\Controllers\Superadmin\UserTransferController;
 use App\Http\Middleware\EnforceQatTrial;
+use App\Http\Middleware\EnsureCustomerPaymentCurrent;
+use App\Http\Middleware\EnsureMockTestStudent;
 use App\Http\Middleware\EnsureQuestionSubmissionAccess;
+use App\Http\Middleware\EnsureTeacherNotExpired;
 use App\Http\Middleware\RedirectQatOnlyCustomers;
 use App\Support\PricingPageContent;
 use App\Support\SiteNavigation;
@@ -101,6 +108,21 @@ Route::get('/register/qat', [RegisteredUserController::class, 'createQat'])
     ->middleware('guest:'.config('fortify.guard'))
     ->name('register.qat');
 Route::get('/site-media/{media}', [PublicSiteMediaController::class, 'show'])->name('site.media.show');
+
+Route::prefix('student')->name('student.')
+    ->withoutMiddleware([EnsureCustomerPaymentCurrent::class, EnsureTeacherNotExpired::class])
+    ->group(function () {
+        Route::get('login', [MockTestStudentSessionController::class, 'create'])->name('login');
+        Route::post('login', [MockTestStudentSessionController::class, 'store'])->middleware('throttle:student-login')->name('login.store');
+        Route::post('logout', [MockTestStudentSessionController::class, 'destroy'])->name('logout');
+        Route::middleware(EnsureMockTestStudent::class)->group(function () {
+            Route::get('tests', [MockTestStudentSessionController::class, 'index'])->name('tests.index');
+            Route::get('tests/{attempt}', [MockTestAttemptController::class, 'show'])->whereUuid('attempt')->name('tests.show');
+            Route::post('tests/{attempt}', [MockTestAttemptController::class, 'start'])->whereUuid('attempt')->name('tests.start');
+            Route::put('tests/{attempt}/answers/{number}', [MockTestAttemptController::class, 'answer'])->whereUuid('attempt')->whereNumber('number')->name('tests.answer');
+            Route::post('tests/{attempt}/submit', [MockTestAttemptController::class, 'submit'])->whereUuid('attempt')->name('tests.submit');
+        });
+    });
 
 Route::get('question-images/{image}', [QuestionImageController::class, 'show'])
     ->whereUuid('image')->name('question-images.show');
@@ -252,11 +274,37 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
             Route::delete('templates/{template}', [PaperTemplateController::class, 'destroy'])->name('customer.templates.destroy');
         });
 
+        Route::prefix('mock-tests')->name('customer.mock-tests.')
+            ->middleware(['school.feature:allow_mock_tests', 'teacher.feature:use_mock_tests,manage_mock_test_students'])
+            ->group(function () {
+                Route::get('/', [MockTestPortalController::class, 'index'])->name('index');
+                Route::get('portal/{portal}', [MockTestPortalController::class, 'show'])->whereIn('portal', ['parent', 'school'])->name('portal.show');
+            });
+
+        Route::prefix('mock-tests/students')->name('customer.mock-tests.students.')
+            ->middleware(['school.feature:allow_mock_tests', 'teacher.feature:manage_mock_test_students'])
+            ->group(function () {
+                Route::get('/', [MockTestStudentController::class, 'index'])->name('index');
+                Route::get('template', [MockTestStudentController::class, 'template'])->name('template');
+                Route::post('import', [MockTestStudentController::class, 'import'])->name('import');
+                Route::post('/', [MockTestStudentController::class, 'store'])->name('store');
+                Route::put('{student}', [MockTestStudentController::class, 'update'])->whereNumber('student')->name('update');
+                Route::delete('{student}', [MockTestStudentController::class, 'destroy'])->whereNumber('student')->name('destroy');
+                Route::post('{student}/share-login', [MockTestStudentController::class, 'shareLogin'])
+                    ->whereNumber('student')->middleware('throttle:15,1,student-share')->name('share-login');
+                Route::put('{student}/status', [MockTestStudentController::class, 'status'])->whereNumber('student')->name('status');
+                Route::put('{student}/password', [MockTestStudentController::class, 'resetPassword'])->whereNumber('student')->name('password.update');
+            });
+
         Route::prefix('mock-tests')->name('customer.mock-tests.')->middleware('teacher.feature:use_mock_tests')->group(function () {
             Route::get('attempts/{attempt}', [MockTestAttemptController::class, 'show'])->whereUuid('attempt')->name('attempts.show');
 
             Route::middleware('school.feature:allow_mock_tests')->group(function () {
-                Route::get('/', MockTestPickerController::class)->name('index');
+                Route::get('tests', MockTestPickerController::class)->name('tests.index');
+                Route::get('tests/create', [MockTestAssignmentController::class, 'create'])->name('tests.create');
+                Route::get('tests/chapters', [MockTestAssignmentController::class, 'chapters'])->name('tests.chapters');
+                Route::post('tests', [MockTestAssignmentController::class, 'store'])->name('tests.store');
+                Route::post('attempts/{attempt}/reattempt', [MockTestAttemptController::class, 'reattempt'])->whereUuid('attempt')->name('attempts.reattempt');
                 Route::post('chapters/{chapter}/attempts', [MockTestAttemptController::class, 'store'])->whereNumber('chapter')->name('attempts.store');
                 Route::put('attempts/{attempt}/answers/{number}', [MockTestAttemptController::class, 'answer'])->whereUuid('attempt')->whereNumber('number')->name('attempts.answer');
                 Route::post('attempts/{attempt}/submit', [MockTestAttemptController::class, 'submit'])->whereUuid('attempt')->name('attempts.submit');
@@ -450,6 +498,7 @@ Route::middleware(['auth', 'verified', EnforceQatTrial::class])->group(function 
         Route::post('superadmin/user-transfer/{sourceUserId}', [UserTransferController::class, 'store'])->name('superadmin.user-transfer.store')->middleware('permission:user_transfer.manage');
 
         // â”€â”€â”€ Subscriptions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        Route::get('superadmin/customers/{customer}/subscriptions/mock-chapters', [CustomerSubscriptionController::class, 'mockChapters'])->name('superadmin.customers.subscriptions.mock-chapters')->middleware('permission:subscriptions.create|subscriptions.edit');
         Route::get('superadmin/customers/{customer}/subscriptions/add', [CustomerSubscriptionController::class, 'create'])->name('superadmin.customers.subscriptions.add')->middleware('permission:subscriptions.create');
         Route::post('superadmin/customers/{customer}/subscriptions', [CustomerSubscriptionController::class, 'store'])->name('superadmin.customers.subscriptions.store')->middleware('permission:subscriptions.create');
         Route::get('superadmin/customers/{customer}/subscriptions/{subscription}', [CustomerSubscriptionController::class, 'show'])->name('superadmin.customers.subscriptions.show')->middleware('permission:subscriptions.view');

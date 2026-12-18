@@ -6,7 +6,6 @@ import {
     GraduationCapIcon,
     LayersIcon,
     LibraryBigIcon,
-    TargetIcon,
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { iconCardStyle } from '@/lib/icon-appearance';
@@ -70,7 +69,12 @@ const accents = [
     },
 ];
 
-function pickerHref(selection: Selection, stage: Stage, id?: number) {
+function pickerHref(
+    pickerUrl: string,
+    selection: Selection,
+    stage: Stage,
+    id?: number,
+) {
     const params = new URLSearchParams();
 
     for (const step of steps) {
@@ -92,24 +96,31 @@ function pickerHref(selection: Selection, stage: Stage, id?: number) {
 
     const query = params.toString();
 
-    return query ? `/mock-tests?${query}` : '/mock-tests';
+    return query
+        ? `${pickerUrl}${pickerUrl.includes('?') ? '&' : '?'}${query}`
+        : pickerUrl;
 }
 
 export default function MockTestPicker({
     stage,
     selection,
     options,
+    picker_url: pickerUrl,
+    portal_url: portalUrl,
+    child_name: childName,
 }: {
     stage: Stage;
     selection: Selection;
     options: Option[];
+    picker_url: string;
+    portal_url: string;
+    child_name: string | null;
 }) {
     const stepIndex = steps.findIndex((step) => step.key === stage);
     const { label, icon: StageIcon } = steps[stepIndex];
-    const isHome = stage === 'curriculum';
     const isChapter = stage === 'chapter';
-    const PickerHeading = isHome ? 'h2' : 'h1';
-    const previousStep = steps[stepIndex - 1];
+    const previousStep =
+        steps[stepIndex - (childName && stage === 'subject' ? 2 : 1)];
     const heading = useRef<HTMLHeadingElement>(null);
     const previousStage = useRef(stage);
 
@@ -124,57 +135,46 @@ export default function MockTestPicker({
         <div className="mx-auto max-w-6xl space-y-5 pb-8 sm:space-y-7">
             <Head title={`Mock Tests · ${label}`} />
 
-            {isHome && (
-                <header className="relative isolate overflow-hidden rounded-3xl bg-gradient-to-br from-brand-950 via-brand-900 to-blue-700 px-6 py-7 text-white shadow-sm sm:px-9 sm:py-9">
-                    <div
-                        aria-hidden="true"
-                        className="absolute inset-y-0 right-0 -z-10 w-1/2 opacity-30 [background-image:radial-gradient(circle,white_1px,transparent_1px)] [background-size:16px_16px] [mask-image:linear-gradient(to_left,black,transparent)]"
-                    />
-                    <div
-                        aria-hidden="true"
-                        className="absolute right-12 top-1/2 hidden -translate-y-1/2 rotate-12 rounded-3xl border border-white/25 bg-white/10 p-5 shadow-xl backdrop-blur-sm sm:block lg:right-20"
-                    >
-                        <TargetIcon className="size-12 text-sky-100 lg:size-16" />
-                    </div>
-                    <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-                        Mock Tests
-                    </h1>
-                    <p className="mt-2 max-w-sm text-sm leading-relaxed text-blue-100 sm:text-base">
-                        Find a chapter to practise from your curriculum.
-                    </p>
-                </header>
-            )}
-
             <section aria-labelledby="picker-heading" className="space-y-6">
                 <div>
-                    {previousStep && (
-                        <Link
-                            href={pickerHref(selection, previousStep.key)}
-                            className="mb-1 flex min-h-11 w-fit items-center gap-2 rounded-md text-sm font-medium text-blue-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-blue-200"
-                        >
-                            <ArrowLeftIcon
-                                aria-hidden="true"
-                                className="size-4"
-                            />
-                            Change {previousStep.label.toLowerCase()}
-                        </Link>
-                    )}
-                    <PickerHeading
+                    <Link
+                        href={
+                            previousStep
+                                ? pickerHref(
+                                      pickerUrl,
+                                      selection,
+                                      previousStep.key,
+                                  )
+                                : portalUrl
+                        }
+                        className="mb-1 flex min-h-11 w-fit items-center gap-2 rounded-md text-sm font-medium text-blue-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-blue-200"
+                    >
+                        <ArrowLeftIcon aria-hidden="true" className="size-4" />
+                        {previousStep
+                            ? `Change ${previousStep.label.toLowerCase()}`
+                            : 'Back to portal'}
+                    </Link>
+                    <h1
                         id="picker-heading"
                         ref={heading}
                         tabIndex={-1}
                         className="text-2xl font-semibold tracking-tight focus:outline-none"
                     >
                         Choose a {label.toLowerCase()}
-                    </PickerHeading>
+                    </h1>
                     <p className="mt-1 text-sm text-muted-foreground">
+                        {childName && (
+                            <strong className="mr-2 break-words">
+                                {childName}
+                            </strong>
+                        )}
                         {descriptions[stage]}
                     </p>
                 </div>
 
                 {options.length === 0 ? (
                     <div className="rounded-2xl border border-dashed bg-card p-6 text-sm text-muted-foreground">
-                        {isHome
+                        {stage === 'curriculum'
                             ? 'No curricula are available for this account.'
                             : `No ${label.toLowerCase()} options are available for this selection.`}
                     </div>
@@ -290,6 +290,7 @@ export default function MockTestPicker({
                                     ) : (
                                         <Link
                                             href={pickerHref(
+                                                pickerUrl,
                                                 selection,
                                                 stage,
                                                 option.id,

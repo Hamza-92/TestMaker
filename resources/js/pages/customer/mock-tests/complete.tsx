@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { urduFont } from './mock-test-content';
-import { ResultAnswerKey, resultStatuses } from './result-answer-key';
+import { ResultAnswerKey, ResultBreakdown } from './result-answer-key';
 import type { ResultAnswer } from './result-answer-key';
 import './result-print.css';
 
@@ -22,16 +22,19 @@ interface CompletedAttempt {
     parent_whatsapp: string | null;
     submitted_at: string;
     context: {
+        portal?: 'school' | 'parent';
         curriculum: string;
         class: string;
         subject: string;
         chapter: string;
         chapter_number: number | null;
     };
-    mode: 'timed' | 'practice';
+    mode: 'timed' | 'practice' | 'assigned';
     question_count: number;
     answered_count: number;
     score: number;
+    marks: number;
+    total_marks: number;
     timed_out: boolean;
 }
 
@@ -252,10 +255,14 @@ function ResultActions({
 export default function MockTestComplete({
     attempt,
     review,
+    portal_url: portalUrl,
+    previous_result_url: previousResultUrl,
     can_start_mock_tests,
 }: {
     attempt: CompletedAttempt;
     review: ResultAnswer[];
+    portal_url: string;
+    previous_result_url: string | null;
     can_start_mock_tests: boolean;
 }) {
     const card = useRef<HTMLElement>(null);
@@ -264,19 +271,19 @@ export default function MockTestComplete({
     const incorrect = attempt.answered_count - attempt.score;
     const skipped = total - attempt.answered_count;
     const date = dateTime.format(new Date(attempt.submitted_at));
-    const mode =
-        attempt.mode === 'timed' ? 'Timed mock test' : 'Untimed practice';
+    const mode = {
+        timed: 'Timed mock test',
+        practice: 'Untimed practice',
+        assigned: 'Assigned test',
+    }[attempt.mode];
     const chapter = attempt.context.chapter_number ?? attempt.context.chapter;
-    const breakdown = [
-        { status: resultStatuses.correct, count: attempt.score },
-        { status: resultStatuses.incorrect, count: incorrect },
-        { status: resultStatuses.skipped, count: skipped },
-    ];
+    const parent = attempt.context.portal === 'parent';
     const metadata = [
         ['Class', attempt.context.class],
         ['Curriculum', attempt.context.curriculum],
         ['Subject', attempt.context.subject],
         ['Chapter', chapter],
+        ['Questions', total],
         ['Test date', date],
     ];
     const message = [
@@ -289,7 +296,13 @@ export default function MockTestComplete({
             attempt.context.subject,
             'Chapter ' + chapter,
         ].join(' · '),
-        'Marks: ' + attempt.score + '/' + total + ' (' + percentage + '%)',
+        'Marks: ' +
+            attempt.marks +
+            '/' +
+            attempt.total_marks +
+            ' (' +
+            percentage +
+            '%)',
         'Correct: ' +
             attempt.score +
             ' · Incorrect: ' +
@@ -306,18 +319,27 @@ export default function MockTestComplete({
         <div data-mock-test-result className="mx-auto max-w-6xl space-y-6 pb-8">
             <Head title="Mock Tests · Result card" />
 
-            <Button
-                asChild
-                variant="ghost"
-                className="min-h-11 px-0 text-blue-800 dark:text-blue-200 print:hidden"
-            >
-                <Link
-                    href={can_start_mock_tests ? '/mock-tests' : '/dashboard'}
+            <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <Button
+                    asChild
+                    variant="ghost"
+                    className="min-h-11 px-0 text-blue-800 dark:text-blue-200"
                 >
-                    <ArrowLeftIcon aria-hidden="true" />
-                    {can_start_mock_tests ? 'More tests' : 'Back to dashboard'}
-                </Link>
-            </Button>
+                    <Link
+                        href={can_start_mock_tests ? portalUrl : '/dashboard'}
+                    >
+                        <ArrowLeftIcon aria-hidden="true" />
+                        {can_start_mock_tests
+                            ? 'Back to test'
+                            : 'Back to dashboard'}
+                    </Link>
+                </Button>
+                {previousResultUrl && (
+                    <Button asChild variant="outline">
+                        <Link href={previousResultUrl}>Previous result</Link>
+                    </Button>
+                )}
+            </div>
 
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem] print:block">
                 <article
@@ -326,7 +348,16 @@ export default function MockTestComplete({
                     aria-labelledby="result-title"
                     className="min-w-0 overflow-hidden rounded-2xl border bg-card shadow-sm"
                 >
-                    <header className="bg-brand-700 px-5 py-5 text-white sm:px-7">
+                    <header
+                        className={cn(
+                            'relative isolate overflow-hidden px-5 py-5 text-white sm:px-7',
+                            parent ? 'bg-emerald-700' : 'bg-brand-700',
+                        )}
+                    >
+                        <div
+                            aria-hidden="true"
+                            className="absolute -right-8 -top-40 -z-10 size-80 rounded-full border-[36px] border-white/10 ring-[34px] ring-white/5"
+                        />
                         <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
                             <h1
                                 id="result-title"
@@ -334,11 +365,11 @@ export default function MockTestComplete({
                             >
                                 Student result card
                             </h1>
-                            <span className="text-sm font-semibold text-blue-100">
+                            <span className="text-sm font-semibold text-white/90">
                                 TestMaker
                             </span>
                         </div>
-                        <p className="mt-1 break-words text-sm text-blue-100">
+                        <p className="mt-1 break-words text-sm text-white/90">
                             {mode}
                             {attempt.school_name && (
                                 <>
@@ -352,24 +383,63 @@ export default function MockTestComplete({
                     <div className="space-y-5 p-5 sm:p-7">
                         {attempt.timed_out && (
                             <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
-                                Time expired. Your saved answers were submitted.
+                                Time expired. Saved answers were submitted
+                                automatically.
                             </p>
                         )}
-                        <div>
-                            <p className="text-sm font-medium text-muted-foreground">
-                                Student
-                            </p>
-                            <p
-                                dir="auto"
-                                lang={studentNameIsUrdu ? 'ur' : undefined}
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                            <div className="min-w-0 flex-1 basis-32 sm:basis-52">
+                                <p
+                                    dir="auto"
+                                    lang={studentNameIsUrdu ? 'ur' : undefined}
+                                    className={cn(
+                                        'break-words text-left text-2xl font-bold',
+                                        studentNameIsUrdu && urduFont,
+                                    )}
+                                >
+                                    {attempt.student_name}
+                                </p>
+                                <p className="mt-3 text-xs font-medium text-muted-foreground">
+                                    Marks obtained
+                                </p>
+                                <p className="text-4xl font-bold tabular-nums tracking-tight">
+                                    {attempt.marks}{' '}
+                                    <span className="text-xl font-medium text-muted-foreground">
+                                        / {attempt.total_marks}
+                                    </span>
+                                </p>
+                            </div>
+                            <div
                                 className={cn(
-                                    'mt-1 break-words text-left text-2xl font-semibold',
-                                    studentNameIsUrdu && urduFont,
+                                    'grid size-28 shrink-0 place-items-center rounded-full',
+                                    parent
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-brand-700 dark:text-sky-300',
                                 )}
+                                style={{
+                                    backgroundImage:
+                                        'conic-gradient(currentColor ' +
+                                        percentage +
+                                        '%, ' +
+                                        (parent ? '#d1fae5' : '#dbeafe') +
+                                        ' 0)',
+                                }}
                             >
-                                {attempt.student_name}
-                            </p>
+                                <div className="flex size-24 flex-col items-center justify-center rounded-full bg-card">
+                                    <strong className="text-2xl font-bold tabular-nums">
+                                        {percentage}%
+                                    </strong>
+                                    <span className="text-[11px] font-semibold">
+                                        {resultRemark(percentage)}
+                                    </span>
+                                </div>
+                            </div>
                         </div>
+                        <ResultBreakdown
+                            correct={attempt.score}
+                            answered={attempt.answered_count}
+                            total={total}
+                        />
 
                         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border bg-muted/30 p-4 sm:grid-cols-3">
                             {metadata.map(([label, value]) => (
@@ -379,67 +449,17 @@ export default function MockTestComplete({
                                     </dt>
                                     <dd
                                         dir="auto"
-                                        className="mt-1 break-words text-left text-sm font-medium"
+                                        className={cn(
+                                            'mt-1 break-words text-left text-sm font-medium',
+                                            /\p{Script=Arabic}/u.test(
+                                                String(value),
+                                            ) && [
+                                                urduFont,
+                                                'text-lg leading-loose',
+                                            ],
+                                        )}
                                     >
                                         {value}
-                                    </dd>
-                                </div>
-                            ))}
-                        </dl>
-
-                        <div className="flex flex-wrap items-center justify-center gap-5 rounded-xl border p-4 sm:justify-start sm:gap-7 sm:p-5">
-                            <div
-                                className="grid size-28 shrink-0 place-items-center rounded-full text-brand-700 dark:text-blue-400"
-                                style={{
-                                    backgroundImage:
-                                        'conic-gradient(currentColor ' +
-                                        percentage +
-                                        '%, #dbeafe 0)',
-                                }}
-                            >
-                                <div className="flex size-24 flex-col items-center justify-center rounded-full bg-card">
-                                    <strong className="text-2xl font-bold tabular-nums">
-                                        {percentage}%
-                                    </strong>
-                                    <span className="text-xs text-muted-foreground">
-                                        Percentage
-                                    </span>
-                                </div>
-                            </div>
-                            <div className="min-w-0">
-                                <p className="text-sm text-muted-foreground">
-                                    Marks obtained
-                                </p>
-                                <p className="mt-1 text-4xl font-bold tabular-nums tracking-tight">
-                                    {attempt.score}{' '}
-                                    <span className="text-2xl font-medium text-muted-foreground">
-                                        / {total}
-                                    </span>
-                                </p>
-                                <p className="mt-1 text-sm font-semibold text-blue-800 dark:text-blue-200">
-                                    {resultRemark(percentage)}
-                                </p>
-                            </div>
-                        </div>
-
-                        <dl className="grid grid-cols-3 gap-2 sm:gap-3">
-                            {breakdown.map(({ status, count }) => (
-                                <div
-                                    key={status.label}
-                                    className={cn(
-                                        'min-w-0 rounded-xl px-2 py-3 sm:px-4',
-                                        status.accent,
-                                    )}
-                                >
-                                    <dt className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-medium">
-                                        <status.icon
-                                            aria-hidden="true"
-                                            className="size-4 shrink-0"
-                                        />
-                                        {status.label}
-                                    </dt>
-                                    <dd className="mt-1 text-2xl font-semibold tabular-nums">
-                                        {count}
                                     </dd>
                                 </div>
                             ))}

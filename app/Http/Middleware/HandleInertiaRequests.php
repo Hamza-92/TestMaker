@@ -4,10 +4,12 @@ namespace App\Http\Middleware;
 
 use App\Enums\TeacherPermission;
 use App\Models\User;
+use App\Support\MockTests\MockTestPlans;
 use App\Support\Qat\QatAccess;
 use App\Support\Qat\QatTrial;
 use App\Support\SchoolTeacherSummary;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -40,6 +42,12 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        if ($request->routeIs('student.*')) {
+            Inertia::flushShared();
+
+            return parent::share($request);
+        }
+
         $user = $request->user();
         $schoolContext = $this->schoolContext($user);
         $qatOnly = $schoolContext['qat_only'] ?? false;
@@ -48,7 +56,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
-            'legacyWebsiteUrl' => $qatOnly ? null : config('app.legacy_website_url'),
+            'legacyWebsiteUrl' => $qatOnly || ($schoolContext['mock_test_parent'] ?? false) ? null : config('app.legacy_website_url'),
             'qatSavedPaperCount' => fn () => $user !== null
                 && $qatOnly
                 && ! $trialLocked
@@ -99,7 +107,8 @@ class HandleInertiaRequests extends Middleware
             'is_owner' => $user->isSchoolOwner(),
             'allow_teachers' => (bool) ($subscription?->allow_teachers ?? false),
             'allow_online_mcq_tests' => (bool) ($subscription?->allow_online_mcq_tests ?? false),
-            'allow_mock_tests' => $user->schoolAllowsMockTests(),
+            'allow_mock_tests' => $user->canViewMockTests(),
+            'mock_test_parent' => MockTestPlans::for($user)->only(),
             'allow_qat_tests' => $trialSchool !== null || (bool) ($subscription?->allow_qat_tests ?? false),
             'qat_trial' => $trialSchool ? QatTrial::summary($trialSchool) : null,
             'qat_only' => QatAccess::only($user),

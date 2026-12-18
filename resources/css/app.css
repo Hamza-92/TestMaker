@@ -413,6 +413,28 @@ input[type='date']::-webkit-calendar-picker-indicator {
         display: none;
     }
 }
+/* Radix normally hides the viewport scrollbar and supplies two scroll buttons. */
+.mock-test-options [data-slot='select-scroll-up-button'],
+.mock-test-options [data-slot='select-scroll-down-button'] {
+    display: none;
+}
+
+.mock-test-options [data-radix-select-viewport] {
+    min-width: 0;
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 transparent;
+}
+
+.mock-test-options [data-radix-select-viewport]::-webkit-scrollbar {
+    display: block;
+    width: 8px;
+}
+
+.mock-test-options [data-radix-select-viewport]::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: #94a3b8;
+}
+
 .scrollbar-slim-muted {
     scrollbar-width: thin;
     scrollbar-color: rgba(148 163 184 / 0.65) transparent;
