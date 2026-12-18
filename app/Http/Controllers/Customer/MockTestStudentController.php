@@ -5,7 +5,8 @@ namespace App\Http\Controllers\Customer;
 use App\Http\Controllers\Controller;
 use App\Models\MockTestStudent;
 use App\Models\SchoolClass;
-use App\Support\AppUserAccess;
+use App\Models\User;
+use App\Support\MockTests\MockTestPlans;
 use App\Support\MockTests\MockTestPortals;
 use App\Support\MockTests\StudentSpreadsheet;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -33,7 +34,7 @@ class MockTestStudentController extends Controller
 
     private function placementRules(Request $request, bool $parent): array
     {
-        $classIds = AppUserAccess::resolve($request->user())['ids']['class_access'];
+        $classIds = $this->portals->access($parent ? 'parent' : 'school')['ids']['class_access'];
 
         return [
             'class_id' => [
@@ -75,7 +76,12 @@ class MockTestStudentController extends Controller
     {
         $portal = $this->portals->resolve();
         $data = $this->protectPassword($this->profile($request, $portal, true));
-        $username = $this->createLogin($request->user()->schoolOwner()->id, $portal, $data);
+        $username = DB::transaction(function () use ($request, $portal, $data) {
+            $owner = $request->user()->schoolOwner();
+            $this->checkCapacity($owner, $portal, 1, 'name');
+
+            return $this->createLogin($owner->id, $portal, $data);
+        });
 
         return $this->saved($portal, "Student login created as {$username}.");
     }
@@ -119,7 +125,8 @@ class MockTestStudentController extends Controller
             $rows[$line] = $this->protectPassword($row);
         }
         $ownerId = $request->user()->schoolOwner()->id;
-        DB::transaction(function () use ($ownerId, $rows, $placement) {
+        DB::transaction(function () use ($ownerId, $rows, $placement, $request) {
+            $this->checkCapacity($request->user()->schoolOwner(), 'school', count($rows), 'file');
             foreach ($rows as $line => $row) {
                 try {
                     $this->createLogin($ownerId, 'school', $placement + $row);
@@ -131,6 +138,20 @@ class MockTestStudentController extends Controller
 
         return to_route('customer.mock-tests.portal.show', ['portal' => 'school'] + $placement)
             ->with('toast', ['type' => 'success', 'message' => count($rows).' '.Str::plural('student', count($rows)).' imported.']);
+    }
+
+    private function checkCapacity(User $owner, string $portal, int $adding, string $field): void
+    {
+        $limit = MockTestPlans::for($owner)->limit($portal);
+        if ($limit === null) {
+            return;
+        }
+        // Serialize imports and single additions across the entire school, including teachers.
+        User::whereKey($owner->id)->lockForUpdate()->firstOrFail();
+        $used = MockTestStudent::where('owner_id', $owner->id)->where('portal', $portal)->count();
+        if ($used + $adding > $limit) {
+            throw ValidationException::withMessages([$field => "This portal allows {$limit} student logins. {$used} are already in use."]);
+        }
     }
 
     private function createLogin(int $ownerId, string $portal, array $data): string

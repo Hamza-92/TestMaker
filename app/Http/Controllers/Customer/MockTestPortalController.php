@@ -4,8 +4,9 @@ namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
 use App\Models\MockTestAttempt;
+use App\Models\MockTestStudent;
 use App\Models\SchoolClass;
-use App\Support\AppUserAccess;
+use App\Support\MockTests\MockTestPlans;
 use App\Support\MockTests\MockTestPortals;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -25,11 +26,13 @@ class MockTestPortalController extends Controller
             return to_route('customer.mock-tests.tests.index', $selection);
         }
 
-        $available = $this->portals->available();
+        $archived = MockTestPlans::for($request->user())->archives();
+        $available = array_merge($this->portals->available(), $archived);
         abort_if(empty($available), 403);
 
         return Inertia::render('customer/mock-tests/portal', [
             'view' => 'home',
+            'archived' => $archived,
             'portal_urls' => collect($available)->mapWithKeys(fn ($portal) => [
                 $portal => route('customer.mock-tests.portal.show', $portal, false),
             ]),
@@ -38,10 +41,13 @@ class MockTestPortalController extends Controller
 
     public function show(Request $request, string $portal): Response
     {
-        $this->portals->resolve($portal);
         $actor = $request->user();
+        $archived = in_array($portal, MockTestPlans::for($actor)->archives(), true);
+        if (! $archived) {
+            $this->portals->resolve($portal);
+        }
         $parent = $portal === 'parent';
-        $manage = $this->portals->canManage();
+        $manage = ! $archived && $this->portals->canManage();
         $test = $this->portals->canTest();
         $child = $this->portals->child($portal, false);
         $parameters = $this->portals->parameters($portal);
@@ -72,26 +78,30 @@ class MockTestPortalController extends Controller
 
         $props = [
             'view' => 'portal',
+            'archived' => $archived,
             'portal' => $portal,
             'portal_url' => route('customer.mock-tests.portal.show', $portal, false),
             'home_url' => route('customer.mock-tests.index', absolute: false),
             'school_name' => $parent ? null : $actor->schoolOwner()->school_name,
             'students_url' => $manage ? route('customer.mock-tests.students.index', absolute: false) : null,
-            'tests_url' => $test && (! $child || ($child->is_active && $child->class_id))
+            'tests_url' => ! $archived && $test && (! $child || ($child->is_active && $child->class_id))
                 ? route('customer.mock-tests.tests.create', $parameters, false) : null,
             'child_id' => $child?->id,
             'tab' => $tab,
             'filters' => $filters,
             // Live roster searches only request the filtered page and filters.
             'student_count' => fn () => $roster?->count(),
+            'student_limit' => $manage ? MockTestPlans::for($actor)->limit($portal) : null,
+            'seats_used' => fn () => $manage && MockTestPlans::for($actor)->limit($portal) !== null
+                ? MockTestStudent::where('owner_id', $actor->schoolOwner()->id)->where('portal', $portal)->count() : null,
             'stats' => fn () => $test
                 ? $this->stats($attempts ?? $this->attempts($request, $portal, $child?->id))
                 : null,
         ];
 
         if ($roster) {
-            $props['classes'] = function () use ($actor) {
-                $classIds = AppUserAccess::resolve($actor)['ids']['class_access'];
+            $props['classes'] = function () use ($portal) {
+                $classIds = $this->portals->access($portal)['ids']['class_access'];
 
                 return SchoolClass::query()->where('status', 1)
                     ->when($classIds !== null, fn (Builder $query) => $query->whereIn('id', $classIds))
@@ -221,7 +231,7 @@ class MockTestPortalController extends Controller
                     'attempt_number' => $attempt->context['attempt_number'] ?? 1,
                     'previous_result_url' => $attempt->previousResultUrl(),
                     'resume_seconds' => $attempt->secondsLeftAtSubmission(),
-                    'reattempt_url' => $attempt->assignment_id && $attempt->submitted_at && $attempt->active_login && $attempt->secondsLeftAtSubmission() !== 0
+                    'reattempt_url' => $request->user()->schoolAllowsMockTests($portal) && $attempt->assignment_id && $attempt->withinScope($this->portals->access($portal)) && $attempt->submitted_at && $attempt->active_login && $attempt->secondsLeftAtSubmission() !== 0
                         ? route('customer.mock-tests.attempts.reattempt', $attempt, false) : null,
                     'section' => $attempt->section ?? null,
                     'roll_number' => $attempt->roll_number ?? null,
@@ -250,7 +260,7 @@ class MockTestPortalController extends Controller
             ->whereNull('context->superseded_by')
             ->where(function ($query) use ($portal) {
                 $query->where('context->portal', $portal);
-                if ($portal === $this->portals->primary()) {
+                if ($portal === (request()->user()->schoolOwner()->isMockTestParent() ? 'parent' : 'school')) {
                     // Practice attempts created before portals belong to the original account.
                     $query->orWhereNull('context->portal');
                 }
@@ -258,12 +268,15 @@ class MockTestPortalController extends Controller
             ->when($childId, fn ($query) => $query->where('context->student_id', $childId));
 
         if ($user->isTeacher()) {
-            $access = AppUserAccess::resolve($user);
+            $access = $this->portals->access($portal);
             $allowed = (clone $attempts)->get(['id', 'context'])
                 ->filter(fn ($attempt) => $attempt->withinScope($access))->modelKeys();
             $attempts->whereKey($allowed);
         }
 
+        if (! $user->schoolAllowsMockTests($portal)) {
+            $attempts->whereNotNull('submitted_at');
+        }
         MockTestAttempt::finishExpiredAssignments($attempts);
 
         return $attempts;

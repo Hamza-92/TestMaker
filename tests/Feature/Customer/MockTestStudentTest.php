@@ -315,7 +315,7 @@ it('signs students in with a separate guard and revokes the student session on p
     $this->get('/student/tests')->assertRedirect('/student/login');
 });
 
-it('keeps both preview rosters isolated and refuses production or ordinary access', function () {
+it('keeps both subscribed rosters isolated and never bypasses subscriptions during impersonation', function () {
     $owner = studentPortalOwner();
     $admin = User::factory()->create(['user_type' => UserType::SuperAdmin, 'status' => 'active']);
     $this->actingAs($owner)->withSession(['impersonator_id' => $admin->id]);
@@ -323,6 +323,9 @@ it('keeps both preview rosters isolated and refuses production or ordinary acces
     $this->withHeader('X-CSRF-TOKEN', csrf_token());
     app()->instance('env', 'local');
     try {
+        $this->get('/mock-tests/portal/parent')->assertForbidden();
+        $config = ['inherit' => true, 'limit' => null, 'chapters' => []];
+        $owner->activeSchoolSubscription()->update(['mock_portals' => ['school' => $config, 'parent' => $config]]);
         $this->get('/mock-tests')->assertInertia(fn (Assert $page) => $page->has('portal_urls', 2));
         $this->post($this->roster.'?portal=parent', $this->profile)->assertRedirect('/mock-tests/portal/parent');
         $child = MockTestStudent::sole();
@@ -336,7 +339,7 @@ it('keeps both preview rosters isolated and refuses production or ordinary acces
         $this->put("$this->roster/{$child->id}", $this->profile)->assertNotFound();
         $this->get('/mock-tests/tests?portal=parent')->assertInertia(fn (Assert $page) => $page
             ->where('portal_url', '/mock-tests/portal/parent')->where('picker_url', '/mock-tests/tests?portal=parent'));
-        $this->withSession(['impersonator_id' => $owner->id])->get('/mock-tests/portal/parent')->assertForbidden();
+        $this->withSession(['impersonator_id' => $owner->id])->get('/mock-tests/portal/parent')->assertOk();
     } finally {
         app()->instance('env', 'testing');
     }
@@ -361,4 +364,16 @@ it('filters the roster, keeps a stable username on edits and blocks inactive log
     $this->post('/student/login', $credentials)->assertSessionHasErrors('username');
     $this->put("$url/status", ['is_active' => true])->assertRedirect();
     $this->post('/student/login', $credentials)->assertRedirect('/student/tests');
+});
+
+it('rejects an entire spreadsheet that would exceed the purchased school seats', function () {
+    $school = studentPortalOwner();
+    $school->activeSchoolSubscription()->update(['mock_portals' => [
+        'school' => ['inherit' => true, 'limit' => 1],
+    ]]);
+    $this->actingAs($school)->post($this->roster.'/import', [
+        'file' => schoolRosterFile([['Sara Ali', '01', '012345'], ['Alex', '02', '987654']]),
+        'class_id' => $this->grade->id, 'section' => 'A',
+    ])->assertSessionHasErrors('file');
+    expect(MockTestStudent::count())->toBe(0);
 });

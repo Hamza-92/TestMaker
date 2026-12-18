@@ -494,6 +494,14 @@ export default function ShowCustomer({
                             </Button>
                         )}
                         {can('subscriptions.create') && customer.account_type !== 'trial' && (
+                            <Button asChild size="sm" className="bg-violet-600 text-white hover:bg-violet-700">
+                                <Link href={`/superadmin/customers/${customer.id}/subscriptions/add?mock_only=1`}>
+                                    <PlusIcon className="size-4" />
+                                    Add Mock Test Subscription
+                                </Link>
+                            </Button>
+                        )}
+                        {can('subscriptions.create') && customer.account_type !== 'trial' && (
                             <Button asChild size="sm">
                                 <Link href={`/superadmin/customers/${customer.id}/subscriptions/add`}>
                                     <PlusIcon className="size-4" />

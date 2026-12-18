@@ -26,7 +26,7 @@ class EnsureSchoolSubscriptionFeature
             }
 
             if ($feature === 'allow_mock_tests') {
-                if ($user->schoolAllowsMockTests()) {
+                if ($user->schoolAllowsMockTests() || ($request->routeIs('customer.mock-tests.index', 'customer.mock-tests.portal.show') && $user->canViewMockTests())) {
                     return $next($request);
                 }
 

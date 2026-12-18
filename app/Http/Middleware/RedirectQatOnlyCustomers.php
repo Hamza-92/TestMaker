@@ -13,7 +13,7 @@ class RedirectQatOnlyCustomers
     {
         $user = $request->user();
 
-        if ($user === null || ! QatAccess::only($user)) {
+        if ($user === null || ! QatAccess::only($user) || ($request->routeIs('customer.mock-tests.*') && $user->canViewMockTests())) {
             return $next($request);
         }
 

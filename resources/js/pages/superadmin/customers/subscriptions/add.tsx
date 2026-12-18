@@ -15,6 +15,7 @@ import {
     WalletIcon,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { MockPortalAccess } from '@/components/mock-portal-access';
 import { HierarchicalAccessControl } from '@/components/subscription-access-control';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -39,6 +40,7 @@ interface Customer {
 }
 
 interface Props {
+    mockOnly: boolean;
     paymentMethods: { value: string; label: string }[];
     customer: Customer;
     planNames: string[];
@@ -61,7 +63,8 @@ interface FormData {
     access_scope: SubscriptionAccessScope | null;
     allow_teachers: boolean;
     allow_online_mcq_tests: boolean;
-    allow_mock_tests: boolean;
+    mock_only: boolean;
+    mock_portals: string;
     allow_qat_tests: boolean;
     allow_subjective_answers: boolean;
     max_teachers: string;
@@ -194,6 +197,7 @@ function DateInput({ className, ...props }: Omit<React.ComponentProps<'input'>, 
 export default function AddCustomerSubscription({
     customer,
     paymentMethods,
+    mockOnly,
     planNames,
     patterns,
     classes,
@@ -206,8 +210,8 @@ export default function AddCustomerSubscription({
     const receiptRef = useRef<HTMLInputElement>(null);
     const [receiptName, setReceiptName] = useState<string | null>(null);
 
-    const { data, setData, post, processing, errors } = useForm<FormData>({
-        name: '',
+    const { data, setData, post, processing, errors, transform } = useForm<FormData>({
+        name: mockOnly ? 'Mock Tests' : '',
         amount: '',
         is_question_based: false,
         allowed_questions: '',
@@ -218,7 +222,8 @@ export default function AddCustomerSubscription({
         access_scope: null,
         allow_teachers: false,
         allow_online_mcq_tests: false,
-        allow_mock_tests: false,
+        mock_only: mockOnly,
+        mock_portals: '{}',
         allow_qat_tests: false,
         allow_subjective_answers: false,
         max_teachers: '',
@@ -255,6 +260,12 @@ export default function AddCustomerSubscription({
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        transform((values) => ({
+            ...values,
+            empty_standard_scope:
+                values.access_scope !== null &&
+                Object.keys(values.access_scope).length === 0,
+        }));
         post(`/superadmin/customers/${customer.id}/subscriptions`);
     };
 
@@ -271,7 +282,7 @@ export default function AddCustomerSubscription({
                         <ArrowLeftIcon className="size-4" />
                     </Link>
                     <div className="flex-1">
-                        <h1 className="h1-semibold">Add Subscription</h1>
+                        <h1 className="h1-semibold">{mockOnly ? 'Add Mock Test Subscription' : 'Add Subscription'}</h1>
                     </div>
                     <CompletionRing percent={completionPercent} />
                 </div>
@@ -293,6 +304,9 @@ export default function AddCustomerSubscription({
 
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                             <Field label="Plan Name" required error={errors.name}>
+                                {data.mock_only ? (
+                                    <Input value={data.name} required maxLength={255} onChange={(e) => setData('name', e.target.value)} />
+                                ) : (
                                 <Select value={data.name} onValueChange={(value) => setData('name', value)}>
                                     <SelectTrigger className="w-full">
                                         <SelectValue placeholder="Select plan name" />
@@ -303,6 +317,7 @@ export default function AddCustomerSubscription({
                                         ))}
                                     </SelectContent>
                                 </Select>
+                                )}
                             </Field>
 
                             <Field label="Amount" required error={errors.amount}>
@@ -378,6 +393,7 @@ export default function AddCustomerSubscription({
                                 </Select>
                             </Field>
 
+                            {!data.mock_only && <>
                             <ToggleField
                                 icon={<ClipboardListIcon />}
                                 label="Question Based"
@@ -431,15 +447,6 @@ export default function AddCustomerSubscription({
 
                             <ToggleField
                                 icon={<ClipboardListIcon />}
-                                label="Mock Tests"
-                                checked={data.allow_mock_tests}
-                                onCheckedChange={(checked) =>
-                                    setData('allow_mock_tests', checked)
-                                }
-                            />
-
-                            <ToggleField
-                                icon={<ClipboardListIcon />}
                                 label="Subjective Answers"
                                 checked={data.allow_subjective_answers}
                                 onCheckedChange={(checked) => setData('allow_subjective_answers', checked)}
@@ -450,6 +457,7 @@ export default function AddCustomerSubscription({
                                 checked={data.allow_qat_tests}
                                 onCheckedChange={(checked) => setData('allow_qat_tests', checked)}
                             />
+                            </>}
                         </div>
 
                         {can('subscriptions.create') && (
@@ -638,7 +646,7 @@ export default function AddCustomerSubscription({
                     </div>
 
                     {/* ── Access Control ─────────────────────────────────────── */}
-                    <HierarchicalAccessControl
+                    {!data.mock_only && <HierarchicalAccessControl
                         patterns={patterns}
                         classes={classes}
                         subjects={subjects}
@@ -647,6 +655,16 @@ export default function AddCustomerSubscription({
                         value={data.access_scope}
                         onChange={(val) => setData('access_scope', val)}
                         error={errors.access_scope}
+                    />}
+
+                    <MockPortalAccess
+                        customerId={customer.id}
+                        standalone={data.mock_only}
+                        standardScope={data.access_scope}
+                        value={data.mock_portals}
+                        onChange={(value) => setData('mock_portals', value)}
+                        error={errors.mock_portals}
+                        catalog={{ patterns, classes, subjects, patternClassMap, classSubjectMap }}
                     />
 
                     {/* ── Actions ──────────────────────────────────────────────── */}

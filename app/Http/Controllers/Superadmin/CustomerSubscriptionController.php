@@ -7,6 +7,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Chapter;
 use App\Models\Pattern;
 use App\Models\PaymentLog;
 use App\Models\SchoolClass;
@@ -15,6 +16,8 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Support\CustomerAccess;
 use App\Support\CustomerPaymentAccess;
+use App\Support\MockTests\MockTestPlans;
+use App\Support\MockTests\MockTestSubscriptionInput;
 use App\Support\SubscriptionAccess;
 use App\Support\SubscriptionQuestionQuota;
 use Carbon\Carbon;
@@ -104,6 +107,8 @@ class CustomerSubscriptionController extends Controller
                 'status' => $subscription->status?->value,
                 'allow_teachers' => $subscription->allow_teachers,
                 'allow_online_mcq_tests' => $subscription->allow_online_mcq_tests,
+                'mock_only' => (bool) $subscription->mock_only,
+                'mock_portals' => MockTestPlans::settings($subscription, $customer),
                 'allow_mock_tests' => (bool) $subscription->allow_mock_tests,
                 'allow_qat_tests' => $subscription->allow_qat_tests,
                 'allow_subjective_answers' => $subscription->allow_subjective_answers,
@@ -113,6 +118,9 @@ class CustomerSubscriptionController extends Controller
                 'class_access' => $summaryIds['class_access'],
                 'subject_access' => $summaryIds['subject_access'],
                 'access_scope' => $accessScope,
+                'portal_overviews' => collect(MockTestPlans::settings($subscription, $customer))
+                    ->reject(fn ($config) => $config['inherit'])
+                    ->map(fn ($config) => SubscriptionAccess::overview($config['scope'], $resources['patterns'], $resources['classes'], $resources['subjects'], $resources)),
                 'access_overview' => SubscriptionAccess::overview(
                     $accessScope,
                     $resources['patterns'],
@@ -275,6 +283,8 @@ class CustomerSubscriptionController extends Controller
                 'status' => $subscription->status?->value,
                 'allow_teachers' => $subscription->allow_teachers,
                 'allow_online_mcq_tests' => $subscription->allow_online_mcq_tests,
+                'mock_only' => (bool) $subscription->mock_only,
+                'mock_portals' => MockTestPlans::settings($subscription, $customer),
                 'allow_mock_tests' => (bool) $subscription->allow_mock_tests,
                 'allow_qat_tests' => $subscription->allow_qat_tests,
                 'allow_subjective_answers' => $subscription->allow_subjective_answers,
@@ -298,7 +308,7 @@ class CustomerSubscriptionController extends Controller
         $resources = $this->accessResources();
 
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255', Rule::in([...self::PLAN_NAMES, $subscription->name])],
+            'name' => ['required', 'string', 'max:255', Rule::when(! $subscription->mock_only, Rule::in([...self::PLAN_NAMES, $subscription->name]))],
             'amount' => ['required', 'numeric', 'min:0'],
             'is_question_based' => ['boolean'],
             'allowed_questions' => [
@@ -318,6 +328,8 @@ class CustomerSubscriptionController extends Controller
             'allow_teachers' => ['boolean'],
             'allow_online_mcq_tests' => ['boolean'],
             'allow_mock_tests' => ['boolean'],
+            'mock_only' => ['boolean'],
+            'mock_portals' => ['sometimes', 'nullable'],
             'allow_qat_tests' => ['boolean'],
             'allow_subjective_answers' => ['boolean'],
             'max_teachers' => ['nullable', 'integer', 'min:1'],
@@ -344,6 +356,7 @@ class CustomerSubscriptionController extends Controller
             ->exists()) {
             throw ValidationException::withMessages(['payment_due_date' => 'The payment due date cannot be before a scheduled next payment date.']);
         }
+        $validated = MockTestSubscriptionInput::normalize($validated, $resources, $subscription);
         $accessScope = SubscriptionAccess::normalizeScope($validated['access_scope'] ?? null, $resources);
         $summaryIds = SubscriptionAccess::summaryIds($accessScope, $resources);
         $oldAccessScope = SubscriptionAccess::resolveScope($subscription, $resources);
@@ -364,6 +377,7 @@ class CustomerSubscriptionController extends Controller
 
         DB::transaction(function () use ($validated, $startedAt, $expiredAt, $paymentDueDate, $duration, $subscription, $oldValues, $accessScope, $summaryIds) {
             $subscription = Subscription::query()->lockForUpdate()->findOrFail($subscription->id);
+            $oldValues['mock_portals'] = $subscription->mock_portals;
             $oldValues['allow_mock_tests'] = (bool) $subscription->allow_mock_tests;
             $isQuestionBased = $validated['is_question_based'] ?? false;
             $newAllowed = $isQuestionBased ? (int) $validated['allowed_questions'] : null;
@@ -379,6 +393,8 @@ class CustomerSubscriptionController extends Controller
                 'access_scope' => $accessScope,
                 'allow_teachers' => $validated['allow_teachers'] ?? false,
                 'allow_online_mcq_tests' => $validated['allow_online_mcq_tests'] ?? false,
+                'mock_only' => $validated['mock_only'],
+                'mock_portals' => $validated['mock_portals'],
                 'allow_mock_tests' => $validated['allow_mock_tests'] ?? $oldValues['allow_mock_tests'],
                 'allow_qat_tests' => $validated['allow_qat_tests'] ?? false,
                 'allow_subjective_answers' => $validated['allow_subjective_answers'] ?? false,
@@ -409,6 +425,7 @@ class CustomerSubscriptionController extends Controller
                     'access_scope' => $subscription->access_scope,
                     'allow_subjective_answers' => (bool) $subscription->allow_subjective_answers,
                     'allow_qat_tests' => (bool) $subscription->allow_qat_tests,
+                    'mock_portals' => $subscription->mock_portals,
                     'allow_mock_tests' => (bool) $subscription->allow_mock_tests,
                 ] + ($balanceChanged ? ['remaining_questions' => $newBalance] : []),
                 actor: auth()->user(),
@@ -425,6 +442,14 @@ class CustomerSubscriptionController extends Controller
             ->with('success', 'Subscription updated successfully.');
     }
 
+    public function mockChapters(Request $request, User $customer)
+    {
+        CustomerAccess::ensureVisible($request->user(), $customer);
+        $selection = $request->validate(['pattern_id' => ['required', 'integer'], 'class_id' => ['required', 'integer'], 'subject_id' => ['required', 'integer']]);
+
+        return response()->json(Chapter::where($selection)->where('status', 1)->orderBy('chapter_number')->orderBy('id')->get(['id', 'name', 'name_ur']));
+    }
+
     public function create(User $customer)
     {
         CustomerAccess::ensureVisible(auth()->user(), $customer);
@@ -439,6 +464,7 @@ class CustomerSubscriptionController extends Controller
         return Inertia::render('superadmin/customers/subscriptions/add', [
             'customer' => $customer->only(['id', 'name', 'email', 'school_name']),
             'paymentMethods' => PaymentMethod::options(),
+            'mockOnly' => request()->boolean('mock_only'),
             'planNames' => self::PLAN_NAMES,
             'patterns' => $resources['patterns'],
             'classes' => $resources['classes'],
@@ -460,7 +486,7 @@ class CustomerSubscriptionController extends Controller
         $resources = $this->accessResources();
 
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255', Rule::in(self::PLAN_NAMES)],
+            'name' => ['required', 'string', 'max:255', Rule::when(! $request->boolean('mock_only'), Rule::in(self::PLAN_NAMES))],
             'amount' => ['required', 'integer', 'min:0'],
             'is_question_based' => ['boolean'],
             'allowed_questions' => [
@@ -476,6 +502,8 @@ class CustomerSubscriptionController extends Controller
             'allow_teachers' => ['boolean'],
             'allow_online_mcq_tests' => ['boolean'],
             'allow_mock_tests' => ['boolean'],
+            'mock_only' => ['boolean'],
+            'mock_portals' => ['sometimes', 'nullable'],
             'allow_qat_tests' => ['boolean'],
             'allow_subjective_answers' => ['boolean'],
             'max_teachers' => ['nullable', 'integer', 'min:1'],
@@ -523,6 +551,11 @@ class CustomerSubscriptionController extends Controller
             && Carbon::parse($validated['next_payment_date'])->startOfDay()->greaterThan($paymentDueDate)) {
             throw ValidationException::withMessages(['next_payment_date' => 'The next payment date must be on or before the payment due date.']);
         }
+        // Empty arrays disappear in multipart submissions with an initial payment receipt.
+        if ($request->boolean('empty_standard_scope')) {
+            $validated['access_scope'] = [];
+        }
+        $validated = MockTestSubscriptionInput::normalize($validated, $resources);
         $accessScope = SubscriptionAccess::normalizeScope($validated['access_scope'] ?? null, $resources);
         $summaryIds = SubscriptionAccess::summaryIds($accessScope, $resources);
         $createdSubscription = null;
@@ -543,6 +576,8 @@ class CustomerSubscriptionController extends Controller
                 'access_scope' => $accessScope,
                 'allow_teachers' => $validated['allow_teachers'] ?? false,
                 'allow_online_mcq_tests' => $validated['allow_online_mcq_tests'] ?? false,
+                'mock_only' => $validated['mock_only'],
+                'mock_portals' => $validated['mock_portals'],
                 'allow_mock_tests' => $validated['allow_mock_tests'] ?? false,
                 'allow_qat_tests' => $validated['allow_qat_tests'] ?? false,
                 'allow_subjective_answers' => $validated['allow_subjective_answers'] ?? false,
@@ -572,6 +607,8 @@ class CustomerSubscriptionController extends Controller
                     'access_scope' => $createdSubscription->access_scope,
                     'allow_subjective_answers' => (bool) $createdSubscription->allow_subjective_answers,
                     'allow_qat_tests' => (bool) $createdSubscription->allow_qat_tests,
+                    'mock_only' => $createdSubscription->mock_only,
+                    'mock_portals' => $createdSubscription->mock_portals,
                     'allow_mock_tests' => (bool) $createdSubscription->allow_mock_tests,
                 ],
                 actor: auth()->user(),

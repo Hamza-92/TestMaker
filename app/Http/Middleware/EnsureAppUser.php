@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Enums\UserType;
+use App\Support\MockTests\MockTestPlans;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -17,7 +18,7 @@ class EnsureAppUser
             return redirect('/dashboard');
         }
 
-        if ($user->isMockTestParent() && ! $request->routeIs('customer.mock-tests.*', 'customer.profile', 'customer.profile.update')) {
+        if (MockTestPlans::for($user)->only() && ! $request->routeIs('customer.mock-tests.*', 'customer.profile', 'customer.profile.update')) {
             abort(403);
         }
 

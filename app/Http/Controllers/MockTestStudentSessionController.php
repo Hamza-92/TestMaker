@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Middleware\EnsureMockTestStudent;
 use App\Models\MockTestAttempt;
 use App\Models\MockTestStudent;
+use App\Support\MockTests\MockTestPlans;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -75,7 +76,7 @@ class MockTestStudentSessionController extends Controller
                 'submitted' => (int) $counts->submitted,
             ],
             'submitted_test' => $request->session()->get('submitted_test'),
-            'can_attempt' => $student->owner->schoolAllowsMockTests(),
+            'can_attempt' => $student->owner->schoolAllowsMockTests($student->portal),
             'tests' => $assigned
                 ->select('id', 'context', 'question_count', 'submitted_at', 'created_at')
                 ->orderByRaw('CASE WHEN submitted_at IS NULL THEN 0 ELSE 1 END')
@@ -89,6 +90,8 @@ class MockTestStudentSessionController extends Controller
                     'marks' => $attempt->context['total_marks'],
                     'duration_minutes' => $attempt->context['duration_minutes'] ?? null,
                     'resume_seconds' => $attempt->context['resume_seconds'] ?? null,
+                    'in_scope' => ! $attempt->submitted_at && $student->owner->schoolAllowsMockTests($student->portal)
+                        && $attempt->withinScope(MockTestPlans::for($student->owner)->access($student->portal)),
                     'can_resume' => ! $attempt->submitted_at && isset($attempt->context['previous_attempt_id']),
                     'assigned_at' => $attempt->created_at->toISOString(),
                     'submitted_at' => $attempt->submitted_at?->toISOString(),

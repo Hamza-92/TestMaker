@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Chapter;
 use App\Models\MockTestAttempt;
 use App\Models\Question;
-use App\Support\AppUserAccess;
 use App\Support\MockTests\MockTestCatalog;
 use App\Support\MockTests\MockTestPortals;
 use App\Support\Questions\QuestionSubmissionCatalog;
@@ -29,7 +28,7 @@ class MockTestPickerController extends Controller
         abort_if($validator->fails(), 404);
 
         $user = $request->user();
-        $access = AppUserAccess::resolve($user);
+        $access = $portals->access();
         $portal = $portals->resolve();
         $child = $portals->child($portal);
         $parameters = $portals->parameters($portal);

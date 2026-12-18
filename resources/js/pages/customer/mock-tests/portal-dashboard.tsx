@@ -60,6 +60,9 @@ export interface DashboardProps {
     tests_url: string | null;
     child_id: number | null;
     student_count: number | null;
+    archived: boolean;
+    student_limit: number | null;
+    seats_used: number | null;
     stats: {
         total: number;
         pending: number;
@@ -577,15 +580,19 @@ function Family({ props, open }: { props: DashboardProps; open: OpenEditor }) {
                         </div>
                     </div>
                 ))}
-                {!!props.classes?.length && (
-                    <button
-                        onClick={() => open({ action: 'add' })}
-                        className="flex min-h-20 items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
-                    >
-                        <UserPlusIcon className="size-5" />
-                        {students.total ? 'Add child' : 'Add your first child'}
-                    </button>
-                )}
+                {!!props.classes?.length &&
+                    (props.student_limit == null ||
+                        (props.seats_used ?? 0) < props.student_limit) && (
+                        <button
+                            onClick={() => open({ action: 'add' })}
+                            className="flex min-h-20 items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                        >
+                            <UserPlusIcon className="size-5" />
+                            {students.total
+                                ? 'Add child'
+                                : 'Add your first child'}
+                        </button>
+                    )}
             </div>
             <PageLinks page={students} />
         </section>
@@ -852,7 +859,10 @@ export function PortalDashboard(props: DashboardProps) {
           '&students_page=' +
           (props.students?.current_page ?? 1)
         : '';
-    const canAdd = !!props.students_url && !!props.classes?.length;
+    const full =
+        props.student_limit != null &&
+        (props.seats_used ?? 0) >= props.student_limit;
+    const canAdd = !!props.students_url && !!props.classes?.length && !full;
 
     return (
         <div className="mx-auto max-w-6xl space-y-5 pb-6 text-brand-950 dark:text-slate-50">
@@ -952,12 +962,39 @@ export function PortalDashboard(props: DashboardProps) {
                     className="w-[32%] max-w-64 shrink-0 drop-shadow-lg sm:mr-[5%]"
                 />
             </header>
-            {props.students_url && !canAdd && (
+            {props.student_limit != null && (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm font-medium">
+                    <span>
+                        {props.seats_used} / {props.student_limit}{' '}
+                        {parent ? 'children' : 'students'}
+                    </span>
+                    <progress
+                        aria-label="Student capacity"
+                        className="h-2 w-36 accent-brand-600"
+                        value={props.seats_used ?? 0}
+                        max={props.student_limit}
+                    />
+                    {full && (
+                        <span className="text-amber-700 dark:text-amber-300">
+                            Student limit reached
+                        </span>
+                    )}
+                </div>
+            )}
+            {props.students_url && !props.classes?.length && (
                 <p className="text-sm text-muted-foreground">
                     Your Mock Tests access has no classes available.
                 </p>
             )}
-            {parent && <Family props={props} open={setEditor} />}
+            {props.archived && (
+                <p className="rounded-xl bg-amber-100 p-4 text-sm text-amber-950">
+                    Previous results are available. Renew this portal to manage
+                    students and assign tests.
+                </p>
+            )}
+            {parent && !props.archived && (
+                <Family props={props} open={setEditor} />
+            )}
             <Overview props={props} />
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
                 <nav

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Enums\TeacherPermission;
 use App\Models\User;
+use App\Support\MockTests\MockTestPlans;
 use App\Support\Qat\QatAccess;
 use App\Support\Qat\QatTrial;
 use App\Support\SchoolTeacherSummary;
@@ -106,8 +107,8 @@ class HandleInertiaRequests extends Middleware
             'is_owner' => $user->isSchoolOwner(),
             'allow_teachers' => (bool) ($subscription?->allow_teachers ?? false),
             'allow_online_mcq_tests' => (bool) ($subscription?->allow_online_mcq_tests ?? false),
-            'allow_mock_tests' => $user->schoolAllowsMockTests(),
-            'mock_test_parent' => $owner->isMockTestParent(),
+            'allow_mock_tests' => $user->canViewMockTests(),
+            'mock_test_parent' => MockTestPlans::for($user)->only(),
             'allow_qat_tests' => $trialSchool !== null || (bool) ($subscription?->allow_qat_tests ?? false),
             'qat_trial' => $trialSchool ? QatTrial::summary($trialSchool) : null,
             'qat_only' => QatAccess::only($user),

@@ -220,7 +220,7 @@ class TeacherController extends Controller
 
         $teacherScope = TeacherAccess::boundedScope($teacher->access_scope, $ceiling, $resources);
 
-        $allowedPermissions = $this->assignablePermissions($subscription);
+        $allowedPermissions = $this->assignablePermissions($owner, $subscription);
         $catalog = collect(TeacherPermission::cases())
             ->filter(fn (TeacherPermission $case) => in_array($case->value, $allowedPermissions, true))
             ->map(fn (TeacherPermission $case) => [
@@ -263,7 +263,7 @@ class TeacherController extends Controller
         $subscription = $owner->activeSchoolSubscription();
         abort_unless($subscription?->allow_teachers, 403);
 
-        $allowedPermissions = $this->assignablePermissions($subscription);
+        $allowedPermissions = $this->assignablePermissions($owner, $subscription);
 
         $validated = $request->validate([
             'permissions' => ['array'],
@@ -350,7 +350,7 @@ class TeacherController extends Controller
         }
     }
 
-    private function assignablePermissions(Subscription $subscription): array
+    private function assignablePermissions(User $owner, Subscription $subscription): array
     {
         $permissions = [
             TeacherPermission::GeneratePapers->value,
@@ -362,7 +362,7 @@ class TeacherController extends Controller
             $permissions[] = TeacherPermission::ManageOnlineTests->value;
         }
 
-        if ($subscription->allowsMockTests()) {
+        if ($owner->schoolAllowsMockTests('school')) {
             $permissions[] = TeacherPermission::UseMockTests->value;
             $permissions[] = TeacherPermission::ManageMockTestStudents->value;
         }

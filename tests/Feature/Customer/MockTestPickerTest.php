@@ -780,3 +780,40 @@ it('scopes practice history and setup to the selected child and class', function
     $this->get('/mock-tests/portal/parent?tab=results')->assertInertia(fn (Assert $page) => $page
         ->where('student_count', 1)->where('history.data.0.student', 'Alex'));
 });
+
+it('isolates portal chapter rules and keeps only past results visible when one standalone portal expires', function () {
+    mockAttemptQuestion($this->chapter);
+    mockAttemptQuestion($this->emptyChapter);
+    $key = implode(':', [$this->curriculum->id, $this->grade->id, $this->subject->id]);
+    $this->subscription->update(['mock_portals' => ['school' => ['inherit' => true, 'limit' => null]]]);
+    $admin = User::factory()->create(['user_type' => UserType::SuperAdmin]);
+    $adminUrl = '/superadmin/customers/'.$this->customer->id.'/subscriptions';
+    $params = ['class_id' => $this->grade->id, 'subject_id' => $this->subject->id, 'pattern_id' => $this->curriculum->id];
+    $this->actingAs($admin)->getJson($adminUrl.'/mock-chapters?'.http_build_query($params))->assertOk()->assertJsonCount(2);
+    $this->post($adminUrl, [
+        'name' => 'Family', 'mock_only' => true, 'amount' => 500, 'started_at' => today()->toDateString(), 'status' => 'active', 'duration' => 30,
+        'mock_portals' => ['parent' => ['inherit' => false, 'scope' => null, 'limit' => 2, 'chapters' => [$key => [$this->chapter->id]]]],
+    ])->assertSessionHasNoErrors();
+    $plan = $this->customer->subscriptions()->where('mock_only', true)->sole();
+    $this->actingAs($this->customer);
+    $url = '/mock-tests/tests/chapters?'.http_build_query(['board' => $this->curriculum->id, 'subject' => $this->subject->id, 'class_id' => $this->grade->id]);
+    $this->getJson($url.'&portal=parent')->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $this->chapter->id);
+    $this->getJson($url.'&portal=school')->assertOk()->assertJsonCount(2);
+    $this->post('/mock-tests/chapters/'.$this->emptyChapter->id.'/attempts?portal=parent')->assertNotFound();
+    $this->post('/mock-tests/students?portal=parent', [
+        'name' => 'Sara', 'password' => '012345', 'class_id' => $this->grade->id,
+    ])->assertSessionHasNoErrors();
+    $student = MockTestStudent::sole();
+    $this->post('/mock-tests/tests?portal=parent', ['question_count' => 1, 'student_id' => $student->id] + assignmentInput($this))->assertSessionHasNoErrors();
+    $attempt = MockTestAttempt::sole();
+    $attempt->finish();
+    $plan->update(['status' => 'expired']);
+    $this->get('/mock-tests/portal/parent')->assertInertia(fn (Assert $page) => $page->where('archived', true)
+        ->where('students_url', null)->where('tests_url', null)->has('history.data', 1));
+    $this->get('/mock-tests/portal/parent?test='.$attempt->assignment_id)->assertInertia(fn (Assert $page) => $page->where('results.data.0.reattempt_url', null));
+    $this->get('/mock-tests/attempts/'.$attempt->id)->assertOk();
+    $this->post('/mock-tests/attempts/'.$attempt->id.'/reattempt')->assertForbidden();
+    $this->post('/mock-tests/students?portal=parent')->assertForbidden();
+    $this->get('/mock-tests/tests/create?portal=parent')->assertForbidden();
+    $this->get('/mock-tests/tests/create?portal=school')->assertOk();
+});

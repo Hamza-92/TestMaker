@@ -3,37 +3,29 @@
 namespace App\Support\MockTests;
 
 use App\Enums\TeacherPermission;
-use App\Enums\UserStatus;
-use App\Enums\UserType;
 use App\Models\MockTestStudent;
-use App\Models\User;
-use App\Support\AppUserAccess;
 use Illuminate\Database\Eloquent\Builder;
 
 class MockTestPortals
 {
     public function primary(): string
     {
+        $available = $this->available();
+        if (count($available) === 1) {
+            return $available[0];
+        }
+
         return request()->user()->schoolOwner()->isMockTestParent() ? 'parent' : 'school';
     }
 
-    // The route middleware checks the Mock Tests subscription and teacher features.
-    // Keep the two portal grants independent of paper-generation access.
     public function available(): array
     {
-        $user = request()->user();
-        if ($user->isTeacher()) {
-            return $this->primary() === 'school' ? ['school'] : [];
-        }
+        return MockTestPlans::for(request()->user())->available();
+    }
 
-        // Temporary local preview when a Superadmin is signed in as a customer.
-        if (app()->isLocal() && $user->isCustomer() && request()->session()->has('impersonator_id')
-            && User::query()->whereKey(request()->session()->get('impersonator_id'))
-                ->where('user_type', UserType::SuperAdmin)->where('status', UserStatus::Active)->exists()) {
-            return ['parent', 'school'];
-        }
-
-        return [$this->primary()];
+    public function access(?string $portal = null): array
+    {
+        return MockTestPlans::for(request()->user())->access($this->resolve($portal));
     }
 
     public function resolve(?string $portal = null): string
@@ -79,7 +71,7 @@ class MockTestPortals
     {
         abort_unless($this->canManage(), 403);
         $actor = request()->user();
-        $classIds = $actor->isTeacher() ? AppUserAccess::resolve($actor)['ids']['class_access'] : null;
+        $classIds = $actor->isTeacher() ? $this->access($portal)['ids']['class_access'] : null;
 
         return MockTestStudent::query()->where('owner_id', $actor->schoolOwner()->id)
             ->where('portal', $portal)

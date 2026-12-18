@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\UserType;
 use App\Support\CustomerDashboardData;
+use App\Support\MockTests\MockTestPlans;
 use App\Support\Qat\QatAccess;
 use App\Support\SuperadminDashboardSummary;
 use Inertia\Inertia;
@@ -27,7 +28,7 @@ class DashboardController extends Controller
             ]);
         }
 
-        if ($user->isMockTestParent()) {
+        if (MockTestPlans::for($user)->only()) {
             return redirect()->route('customer.mock-tests.index');
         }
 

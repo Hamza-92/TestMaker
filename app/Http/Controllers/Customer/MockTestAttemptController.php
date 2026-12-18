@@ -8,6 +8,7 @@ use App\Models\Question;
 use App\Models\User;
 use App\Support\AppUserAccess;
 use App\Support\MockTests\MockTestCatalog;
+use App\Support\MockTests\MockTestPlans;
 use App\Support\MockTests\MockTestPortals;
 use App\Support\Questions\QuestionSubmissionCatalog;
 use App\Support\SubscriptionAccess;
@@ -29,7 +30,7 @@ class MockTestAttemptController extends Controller
     public function store(Request $request, int $chapter, QuestionSubmissionCatalog $catalog): RedirectResponse
     {
         $user = $request->user();
-        $access = AppUserAccess::resolve($user);
+        $access = $this->portals->access();
         $chapter = $catalog->activeChapters()
             ->with(['pattern:id,name', 'schoolClass:id,name', 'subject:id,name_eng'])
             ->findOrFail($chapter);
@@ -180,7 +181,7 @@ class MockTestAttemptController extends Controller
                 ],
                 'review' => $this->answerReview($attempt),
                 'previous_result_url' => $attempt->previousResultUrl(),
-                'can_start_mock_tests' => $canStartMockTests,
+                'can_start_mock_tests' => $request->user()->schoolAllowsMockTests($portal),
                 'portal_url' => route('customer.mock-tests.portal.show', [
                     'portal' => $portal,
                     'tab' => 'tests',
@@ -306,7 +307,8 @@ class MockTestAttemptController extends Controller
         if ($request->routeIs('student.*')) {
             $student = $request->user('student');
             $record = $student->assignedAttempts()->whereKey($attempt)->lockForUpdate()->firstOrFail();
-            abort_unless($student->owner->schoolAllowsMockTests() || $record->submitted_at, 403);
+            abort_unless($record->submitted_at || ($student->owner->schoolAllowsMockTests($student->portal)
+                && $record->withinScope(MockTestPlans::for($student->owner)->access($student->portal))), 403);
             if ($request->routeIs('student.tests.answer', 'student.tests.submit')) {
                 abort_unless($record->submitted_at || isset($record->context['started_at']), 409);
             }
@@ -319,7 +321,12 @@ class MockTestAttemptController extends Controller
         // Only the assigned student may see an open test, answer or submit it.
         abort_if($record->assignment_id && (! $record->submitted_at
             || (! $request->isMethod('GET') && ! $request->routeIs('customer.mock-tests.attempts.reattempt'))), 404);
-        $this->portals->resolve($record->context['portal'] ?? $this->portals->primary());
+        $portal = $record->context['portal'] ?? $this->portals->primary();
+        if (! $record->submitted_at || ! $request->isMethod('GET')) {
+            $this->portals->resolve($portal);
+            abort_unless($record->withinScope($this->portals->access($portal)), 403);
+        }
+        abort_if($user->isTeacher() && $portal !== 'school', 403);
         if ($user->isTeacher()) {
             $access = $this->teacherAttemptAccess($user, $record);
             abort_unless($record->withinScope($access), 404);
@@ -330,12 +337,15 @@ class MockTestAttemptController extends Controller
 
     private function teacherAttemptAccess(User $teacher, MockTestAttempt $attempt): array
     {
+        if ($teacher->schoolAllowsMockTests('school')) {
+            return $this->portals->access('school');
+        }
         if ($attempt->submitted_at === null || $teacher->activeSchoolSubscription() !== null) {
             return AppUserAccess::resolve($teacher);
         }
 
         // Preserve the school ceiling for completed results after a plan is marked expired.
-        $subscription = $teacher->schoolOwner()?->subscriptions()
+        $subscription = $teacher->schoolOwner()?->subscriptions()->where('mock_only', false)
             ->where('started_at', '<=', now())
             ->latest('started_at')->orderByDesc('id')->first();
         $maps = SubscriptionAccess::buildMaps();

@@ -299,10 +299,16 @@ function SidebarContent({
         return items.length > 0 ? { ...group, items } : null;
     }).filter((g): g is NavGroup => g !== null);
 
+    const qatNavigation = [
+        ...qatItems,
+        ...visibleGroups.flatMap((group) =>
+            group.items.filter((item) => item.href === '/mock-tests'),
+        ),
+    ];
     const allHrefs = qatOnly
         ? trialLocked
             ? ['/qa-tests/upgrade']
-            : qatItems.map((item) => item.href)
+            : qatNavigation.map((item) => item.href)
         : [
               '/dashboard',
               ...visibleGroups.flatMap((g) => g.items.map((i) => i.href)),
@@ -346,7 +352,7 @@ function SidebarContent({
             >
                 {qatOnly ? (
                     <div className="space-y-0.5">
-                        {qatItems.map((item) =>
+                        {qatNavigation.map((item) =>
                             trialLocked && item.href !== '/qa-tests' ? (
                                 <span
                                     key={item.href}

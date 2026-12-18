@@ -13,12 +13,12 @@ const portals = {
     parent: {
         title: 'Parent Portal',
         description: 'Manage your children’s logins and mock tests.',
-        unavailable: 'For parent accounts',
+        unavailable: 'Not subscribed',
     },
     school: {
         title: 'School Portal',
         description: 'Manage students and create class tests.',
-        unavailable: 'For school accounts',
+        unavailable: 'Not subscribed',
     },
 } as const;
 
@@ -42,7 +42,11 @@ const colors = {
 type Portal = keyof typeof portals;
 
 type Props =
-    | { view: 'home'; portal_urls: Partial<Record<Portal, string>> }
+    | {
+          view: 'home';
+          archived: Portal[];
+          portal_urls: Partial<Record<Portal, string>>;
+      }
     | DashboardProps
     | TestDetailsProps;
 
@@ -136,14 +140,16 @@ function MockTestsBanner() {
 function PortalEntryCard({
     portal,
     href,
+    archived,
 }: {
+    archived: boolean;
     portal: Portal;
     href: string | null;
 }) {
     const { title, description, unavailable } = portals[portal];
     const theme = colors[portal];
     const headingId = `mock-tests-entry-${portal}`;
-    const openLabel = `Open ${title}`;
+    const openLabel = archived ? 'View previous results' : `Open ${title}`;
 
     return (
         <article
@@ -210,7 +216,9 @@ function PortalEntryCard({
                     )}
                 </div>
                 <p className="mb-6 mt-2 grow text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    {description}
+                    {archived
+                        ? 'Your previous test results are still available.'
+                        : description}
                 </p>
                 {href ? (
                     <Button
@@ -263,6 +271,7 @@ export default function MockTestPortal(props: Props) {
                     <PortalEntryCard
                         key={option}
                         portal={option}
+                        archived={props.archived.includes(option)}
                         href={props.portal_urls[option] ?? null}
                     />
                 ))}

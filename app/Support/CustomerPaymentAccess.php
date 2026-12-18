@@ -23,7 +23,7 @@ class CustomerPaymentAccess
             return false;
         }
 
-        $subscription = $customer->subscriptions()
+        $subscription = $customer->subscriptions()->where('mock_only', false)
             ->whereIn('status', ['active', 'expired'])
             ->where('started_at', '<=', now())
             ->orderByDesc('started_at')
@@ -65,7 +65,7 @@ class CustomerPaymentAccess
         return $blocked;
     }
 
-    private function isOverdueAndUnpaid(Subscription $subscription): bool
+    public function isOverdueAndUnpaid(Subscription $subscription): bool
     {
         if ($subscription->payment_due_date === null
             || $subscription->payment_due_date->toDateString() >= now('Asia/Karachi')->toDateString()) {

@@ -6,6 +6,7 @@ use App\Concerns\HasPermissions;
 use App\Enums\AccountType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Support\MockTests\MockTestPlans;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -102,11 +103,16 @@ class User extends Authenticatable
         return $subscription !== null && $subscription->isActive() && ! $subscription->started_at?->isFuture();
     }
 
-    public function schoolAllowsMockTests(): bool
+    public function schoolAllowsMockTests(?string $portal = null): bool
     {
-        $subscription = $this->activeSchoolSubscription();
+        $plans = MockTestPlans::for($this);
 
-        return $subscription?->allowsMockTests() && (! $this->isTeacher() || $subscription->allow_teachers);
+        return $portal === null ? $plans->available() !== [] : $plans->has($portal);
+    }
+
+    public function canViewMockTests(): bool
+    {
+        return $this->schoolAllowsMockTests() || MockTestPlans::for($this)->archives() !== [];
     }
 
     public function hasTeacherPermission(string $permission): bool
@@ -190,7 +196,7 @@ class User extends Authenticatable
     /** Active subscription. */
     public function activeSubscription(): HasMany
     {
-        return $this->subscriptions()->where('status', 'active')
+        return $this->subscriptions()->where('mock_only', false)->where('status', 'active')
             ->latest('started_at')->orderByDesc('id');
     }
 

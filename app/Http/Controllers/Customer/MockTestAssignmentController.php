@@ -56,7 +56,7 @@ class MockTestAssignmentController extends Controller
         $parent = $portal === 'parent';
         $child = $this->portals->child($portal);
         $actor = $request->user();
-        $access = AppUserAccess::resolve($actor);
+        $access = $this->portals->access($portal);
         $scopes = collect($this->catalog->scopes($access, activeOnly: true, withMedium: true));
         foreach ($scopes as $scope) {
             [$scope->subject] = $this->names($scope->subject, $scope->subject_ur, $scope->medium);
@@ -88,7 +88,7 @@ class MockTestAssignmentController extends Controller
             'class_id' => ['required', 'integer', 'min:1'],
             'subject' => ['required', 'integer', 'min:1'],
         ]);
-        $access = AppUserAccess::resolve($request->user());
+        $access = $this->portals->access();
         $board = $request->integer('board');
         $class = $request->integer('class_id');
         $subject = $request->integer('subject');

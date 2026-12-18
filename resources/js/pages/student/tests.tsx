@@ -28,6 +28,7 @@ interface Test {
     duration_minutes: number | null;
     resume_seconds: number | null;
     can_resume: boolean;
+    in_scope: boolean;
     assigned_at: string;
     submitted: boolean;
     submitted_at: string | null;
@@ -428,7 +429,7 @@ export default function StudentTests({
                         <TestCard
                             key={test.url}
                             test={test}
-                            canAttempt={can_attempt}
+                            canAttempt={can_attempt && test.in_scope}
                             accent={accents[i % accents.length]}
                         />
                     ))}
