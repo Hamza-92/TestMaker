@@ -256,7 +256,7 @@ it('starts a source-filtered practice attempt, saves answers across reloads and 
     $picked->delete();
     $this->get($path)->assertInertia(fn (Assert $page) => $page
         ->component('customer/mock-tests/attempt')
-        ->where('attempt.remaining_seconds', null)
+        ->where('attempt.remaining_seconds', null)->where('attempt.duration_seconds', null)
         ->where('questions.0.prompt_en', 'What is 2 + 2?')
         ->where('questions.0.prompt_ur', 'دو اور دو کتنے ہیں؟')
         ->missing('questions.0.correct_option_key')
@@ -351,6 +351,7 @@ it('submits saved answers at the deadline and rejects late changes', function ()
     $this->post($start, $configuration + ['duration_minutes' => 1])->assertRedirect();
     $attempt = MockTestAttempt::query()->sole();
     $path = "/mock-tests/attempts/{$attempt->id}";
+    $this->get($path)->assertInertia(fn (Assert $page) => $page->where('attempt.duration_seconds', 60));
     $this->putJson("$path/answers/1", ['option_key' => '2'])->assertOk();
     $this->putJson("$path/answers/2", ['option_key' => '1'])->assertOk();
     $this->travel(1)->minutes();
@@ -616,6 +617,7 @@ it('lets an owner grant one new visit with the saved answers and only the unused
     $this->travel(6)->minutes();
     $newUrl = "/student/tests/$next->id";
     $this->post($newUrl)->assertInertia(fn (Assert $page) => $page
+        ->where('attempt.duration_seconds', $minutes ? $minutes * 60 : null)
         ->where('attempt.remaining_seconds', $left)->where('attempt.answers.1', '2')
         ->missing('attempt.context.approved_by')->missing('attempt.context.previous_attempt_id'));
     $this->putJson("$newUrl/answers/2", ['option_key' => '2'])->assertOk();

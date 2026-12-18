@@ -41,6 +41,7 @@ interface Attempt {
     };
     mode: 'timed' | 'practice' | 'assigned';
     answers: Answers;
+    duration_seconds: number | null;
     remaining_seconds: number | null;
 }
 
@@ -55,6 +56,100 @@ function timerLabel(seconds: number): string {
     return (hours > 0 ? [hours, minutes, remainder] : [minutes, remainder])
         .map((value) => String(value).padStart(2, '0'))
         .join(':');
+}
+
+function TestTimer({
+    seconds,
+    duration,
+    compact = false,
+}: {
+    seconds: number;
+    duration: number;
+    compact?: boolean;
+}) {
+    const fraction = Math.min(1, seconds / Math.max(1, duration));
+    const urgent = fraction < 0.1;
+    const warning = fraction <= 0.25;
+    const finalSeconds = seconds > 0 && seconds <= 30;
+
+    return (
+        <div
+            className={cn(
+                'relative items-center motion-safe:transition-colors',
+                compact
+                    ? 'flex gap-2 overflow-hidden rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:hidden'
+                    : 'hidden grid-cols-[1fr_auto] gap-x-2 gap-y-2 lg:grid',
+                urgent
+                    ? 'text-red-700 dark:text-red-400'
+                    : warning
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-brand-700 dark:text-blue-400',
+            )}
+        >
+            <div
+                className={cn(
+                    'flex items-center gap-2 text-sm font-medium',
+                    compact && seconds >= 3600 && 'max-[400px]:hidden',
+                )}
+            >
+                <span className="relative">
+                    {finalSeconds && (
+                        <span
+                            aria-hidden="true"
+                            className="absolute -inset-1 rounded-full bg-current opacity-20 motion-safe:animate-pulse"
+                        />
+                    )}
+                    <Clock3Icon
+                        aria-hidden="true"
+                        className="relative size-4"
+                    />
+                </span>
+                <span
+                    className={cn(
+                        'text-slate-600 dark:text-slate-300',
+                        compact && 'hidden sm:inline',
+                    )}
+                >
+                    Time left
+                </span>
+            </div>
+            <span
+                role="timer"
+                aria-label="Time remaining"
+                dir="ltr"
+                className={cn(
+                    'block font-semibold tabular-nums',
+                    compact ? 'text-xl leading-6' : 'text-2xl leading-8',
+                    seconds >= 360000 && 'tracking-tight',
+                    !compact && seconds >= 360000 && 'text-xl',
+                    compact && seconds >= 360000 && 'max-[400px]:text-base',
+                )}
+            >
+                {timerLabel(seconds)}
+            </span>
+            <div
+                aria-hidden="true"
+                className={cn(
+                    'overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700',
+                    compact
+                        ? 'absolute inset-x-0 bottom-0 h-0.5'
+                        : 'col-span-2 h-1',
+                )}
+            >
+                <div
+                    className={cn(
+                        'h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500 motion-safe:ease-linear',
+                        urgent
+                            ? 'bg-red-500'
+                            : warning
+                              ? 'bg-amber-500'
+                              : 'bg-brand-500',
+                    )}
+                    style={{ width: fraction * 100 + '%' }}
+                />
+            </div>
+        </div>
+    );
 }
 
 export default function MockTestAttempt({
@@ -83,6 +178,10 @@ export default function MockTestAttempt({
     const autoSubmitted = useRef(false);
     const question = questions[number - 1];
     const answered = Object.keys(answers).length;
+    const timer =
+        timeLeft !== null && attempt.duration_seconds !== null
+            ? { seconds: timeLeft, duration: attempt.duration_seconds }
+            : null;
 
     const update = useCallback(
         async (
@@ -216,38 +315,14 @@ export default function MockTestAttempt({
                             </span>
                             <span className="hidden sm:inline">TestMaker</span>
                         </div>
-                        <div
-                            className={cn(
-                                'flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold tabular-nums',
-                                timeLeft !== null && timeLeft <= 60
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200',
-                            )}
-                        >
-                            <Clock3Icon className="size-4" />
-                            {timeLeft === null ? (
-                                'Untimed'
-                            ) : (
-                                <>
-                                    <span className="hidden sm:inline">
-                                        Time left
-                                    </span>
-                                    <span
-                                        role="timer"
-                                        aria-label="Time remaining"
-                                    >
-                                        {timerLabel(timeLeft)}
-                                    </span>
-                                </>
-                            )}
-                        </div>
+                        {timer && <TestTimer {...timer} compact />}
                         <Button
                             variant="outline"
                             disabled={saving}
-                            className="rounded-xl text-xs sm:text-sm"
+                            className="rounded-xl text-xs max-sm:has-[>svg]:px-2 sm:text-sm"
                             onClick={submit}
                         >
-                            <LogOutIcon />
+                            <LogOutIcon className="max-[400px]:hidden" />
                             Exit & submit
                         </Button>
                     </div>
@@ -320,19 +395,12 @@ export default function MockTestAttempt({
                             {attempt.context.chapter}
                         </p>
                     </div>
-                    {timeLeft !== null && (
-                        <div
-                            className={cn(
-                                'flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 font-semibold tabular-nums',
-                                timeLeft <= 60 && 'bg-amber-100 text-amber-950',
-                            )}
-                        >
-                            <Clock3Icon aria-hidden="true" className="size-4" />
-                            <span className="sr-only">Time remaining </span>
-                            {timerLabel(timeLeft)}
-                        </div>
-                    )}
                 </header>
+            )}
+            {!assigned && timer && (
+                <div className="sticky top-0 z-10 flex justify-center lg:hidden">
+                    <TestTimer {...timer} compact />
+                </div>
             )}
 
             {error && (
@@ -485,85 +553,102 @@ export default function MockTestAttempt({
 
                 <aside
                     className={cn(
-                        'space-y-4 rounded-2xl border bg-card p-4 shadow-sm sm:p-5',
-                        assigned &&
-                            'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900',
+                        'min-w-0',
+                        timer && 'lg:sticky',
+                        timer && (assigned ? 'lg:top-20' : 'lg:top-4'),
                     )}
                 >
-                    <div>
-                        <h2 className="font-semibold">Question navigator</h2>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            {answered} of {questions.length} answered
-                        </p>
-                        {assigned && (
-                            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
-                                <div
-                                    className="h-full rounded-full bg-emerald-500 motion-safe:transition-all"
-                                    style={{
-                                        width:
-                                            (answered / questions.length) *
-                                                100 +
-                                            '%',
-                                    }}
-                                />
-                            </div>
-                        )}
-                    </div>
-                    <div className="grid grid-cols-5 gap-2">
-                        {questions.map((_, index) => {
-                            const item = index + 1;
-                            const isAnswered = Boolean(answers[item]);
-
-                            return (
-                                <button
-                                    key={item}
-                                    type="button"
-                                    disabled={saving}
-                                    aria-current={
-                                        number === item ? 'step' : undefined
-                                    }
-                                    aria-label={
-                                        'Question ' +
-                                        item +
-                                        (isAnswered
-                                            ? ', answered'
-                                            : ', unanswered')
-                                    }
-                                    onClick={() => navigateTo(item)}
-                                    className={cn(
-                                        'flex aspect-square items-center justify-center rounded-lg border text-sm font-semibold tabular-nums',
-                                        number === item
-                                            ? 'border-blue-700 bg-brand-700 text-white'
-                                            : isAnswered
-                                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-100'
-                                              : 'bg-muted/30 hover:bg-muted',
-                                        focusStyle,
-                                    )}
-                                >
-                                    {item}
-                                </button>
-                            );
-                        })}
-                    </div>
-                    <Button
-                        onClick={submit}
-                        disabled={saving}
+                    <div
                         className={cn(
-                            'min-h-11 w-full bg-brand-700 text-white hover:bg-brand-800',
+                            'space-y-4 rounded-2xl border bg-card p-4 shadow-sm sm:p-5',
                             assigned &&
-                                'rounded-xl bg-emerald-700 font-semibold hover:bg-emerald-800',
+                                'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900',
                         )}
                     >
-                        Submit test
-                    </Button>
-                    {saving && (
-                        <p
-                            role="status"
-                            className="text-sm text-muted-foreground"
+                        {timer && <TestTimer {...timer} />}
+                        <div>
+                            <h2 className="font-semibold">
+                                Question navigator
+                            </h2>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                {answered} of {questions.length} answered
+                            </p>
+                            {assigned && (
+                                <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+                                    <div
+                                        className="h-full rounded-full bg-emerald-500 motion-safe:transition-all"
+                                        style={{
+                                            width:
+                                                (answered / questions.length) *
+                                                    100 +
+                                                '%',
+                                        }}
+                                    />
+                                </div>
+                            )}
+                        </div>
+                        <div
+                            className={cn(
+                                'grid grid-cols-5 gap-2',
+                                timer &&
+                                    'lg:max-h-[clamp(5rem,100dvh-29rem,22rem)] lg:overflow-y-auto lg:p-1',
+                            )}
                         >
-                            Saving…
-                        </p>
-                    )}
+                            {questions.map((_, index) => {
+                                const item = index + 1;
+                                const isAnswered = Boolean(answers[item]);
+
+                                return (
+                                    <button
+                                        key={item}
+                                        type="button"
+                                        disabled={saving}
+                                        aria-current={
+                                            number === item ? 'step' : undefined
+                                        }
+                                        aria-label={
+                                            'Question ' +
+                                            item +
+                                            (isAnswered
+                                                ? ', answered'
+                                                : ', unanswered')
+                                        }
+                                        onClick={() => navigateTo(item)}
+                                        className={cn(
+                                            'flex aspect-square items-center justify-center rounded-lg border text-sm font-semibold tabular-nums',
+                                            number === item
+                                                ? 'border-blue-700 bg-brand-700 text-white'
+                                                : isAnswered
+                                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-100'
+                                                  : 'bg-muted/30 hover:bg-muted',
+                                            focusStyle,
+                                        )}
+                                    >
+                                        {item}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <Button
+                            onClick={submit}
+                            disabled={saving}
+                            className={cn(
+                                'min-h-11 w-full bg-brand-700 text-white hover:bg-brand-800',
+                                assigned &&
+                                    'rounded-xl bg-emerald-700 font-semibold hover:bg-emerald-800',
+                            )}
+                        >
+                            Submit test
+                        </Button>
+                        {saving && (
+                            <p
+                                role="status"
+                                className="text-sm text-muted-foreground"
+                            >
+                                Saving…
+                            </p>
+                        )}
+                    </div>
                 </aside>
             </div>
             {assigned && (

@@ -197,6 +197,11 @@ class MockTestAttemptController extends Controller
         return Inertia::render($student ? 'student/attempt' : 'customer/mock-tests/attempt', [
             'attempt' => $details + [
                 'answers' => (object) $attempt->answers,
+                // Resuming an assignment changes its deadline, not its original time budget.
+                'duration_seconds' => $attempt->expires_at === null ? null
+                    : (isset($attempt->context['duration_minutes'])
+                        ? $attempt->context['duration_minutes'] * 60
+                        : $attempt->expires_at->getTimestamp() - $attempt->created_at->getTimestamp()),
                 'remaining_seconds' => $attempt->expires_at === null
                     ? null
                     : max(0, (int) ceil(now()->diffInSeconds($attempt->expires_at, false))),
