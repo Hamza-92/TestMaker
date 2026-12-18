@@ -96,7 +96,7 @@ import {
 } from './paper-layouts/paper-toolbar-styles';
 import {
     SET_LABELS,
-    setLabelFor,
+    paperVersionCodes,
     variantForSet,
 } from './paper-layouts/paper-variant';
 import { PaperWatermark } from './paper-layouts/paper-watermark';
@@ -3473,8 +3473,7 @@ function PaperHeader({
         if (
             field === 'date' ||
             field === 'duration' ||
-            field === 'exam' ||
-            field === 'type'
+            field === 'exam'
         ) {
             onChange(field, value);
         }
@@ -4820,6 +4819,7 @@ export default function GeneratePaper({
                     restoredGeneratedSessionRef.current = true;
                     setGeneratedPaper({
                         ...session.paper,
+                        versionCodes: paperVersionCodes(session.paper),
                         settings: normalizePaperSettings(
                             session.paper.settings,
                         ),
@@ -5186,6 +5186,7 @@ export default function GeneratePaper({
         // shape and any missing/unrecognized fields.
         setGeneratedPaper({
             ...savedPaper.paper,
+            versionCodes: paperVersionCodes(savedPaper.paper, savedPaper.id),
             settings: normalizePaperSettings(savedPaper.paper.settings),
         });
         setQuestionPoolsByType(savedPaper.questionPoolsByType ?? {});
@@ -6514,7 +6515,10 @@ export default function GeneratePaper({
             }
 
             setQuestionPoolsByType(pools);
-            setGeneratedPaper(newPaper);
+            setGeneratedPaper({
+                ...newPaper,
+                versionCodes: paperVersionCodes(newPaper),
+            });
             setPaperQuestionPickerTarget(null);
         } catch (error) {
             setPaperGenerationError(
@@ -6649,6 +6653,10 @@ export default function GeneratePaper({
     function restoreDraft(draft: DraftPayload) {
         setGeneratedPaper({
             ...draft.paper,
+            versionCodes: paperVersionCodes(
+                draft.paper,
+                savedPaperId ?? undefined,
+            ),
             settings: normalizePaperSettings(draft.paper.settings),
         });
         setQuestionPoolsByType(draft.questionPoolsByType);
@@ -15454,9 +15462,6 @@ export function GeneratedPaperView({
                 header={{
                     ...paper.header,
                     marks: totalMarks || null,
-                    type: answersTitle
-                        ? `${answersTitle}${numSets > 1 ? ` — Set ${setLabelFor(activeSetIndex)}` : ''}`
-                        : paper.header.type,
                 }}
                 logoUrl={defaultWatermarkLogoUrl}
                 address={effectiveSchoolAddress}
@@ -16108,7 +16113,7 @@ export function GeneratedPaperView({
                                 >
                                     <ShuffleIcon className="size-3.5 text-slate-400" />
                                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                                        Sets
+                                        Versions
                                     </span>
                                     <span>{numSets}</span>
                                     <ChevronDownIcon
@@ -16469,13 +16474,6 @@ export function GeneratedPaperView({
                                             header={{
                                                 ...variantPaper.header,
                                                 marks: totalMarks || null,
-                                                type: numSets === 1
-                                                    ? (answersTitle ?? variantPaper.header.type)
-                                                    : answersTitle
-                                                    ? `${answersTitle} — Set ${setLabelFor(setIndex)}`
-                                                    : variantPaper.header.type
-                                                      ? `Set ${setLabelFor(setIndex)} · ${variantPaper.header.type}`
-                                                      : `Set ${setLabelFor(setIndex)}`,
                                             }}
                                             logoUrl={defaultWatermarkLogoUrl}
                                             address={effectiveSchoolAddress}

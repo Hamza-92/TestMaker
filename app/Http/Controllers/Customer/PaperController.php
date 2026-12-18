@@ -17,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -254,6 +255,8 @@ class PaperController extends Controller
             'is_draft' => 'boolean',
         ]);
 
+        $this->validateVersionCodes($data['paper_data']);
+
         if (! SubjectiveAnswerAccess::allows(auth()->user())) {
             $data['paper_data'] = SubjectiveAnswerAccess::redactPaperData($data['paper_data']);
         }
@@ -309,6 +312,8 @@ class PaperController extends Controller
             'is_draft' => 'boolean',
         ]);
 
+        $this->validateVersionCodes($data['paper_data']);
+
         if (! SubjectiveAnswerAccess::allows(auth()->user())) {
             $data['paper_data'] = SubjectiveAnswerAccess::redactPaperData($data['paper_data']);
         }
@@ -335,6 +340,14 @@ class PaperController extends Controller
         return response()->json([
             'updated_at' => $paper->fresh()->updated_at->toISOString(),
         ]);
+    }
+
+    private function validateVersionCodes(array $paperData): void
+    {
+        Validator::make(['paper_data' => $paperData], [
+            'paper_data.paper.versionCodes' => ['sometimes', 'required', 'array', 'list', 'size:3'],
+            'paper_data.paper.versionCodes.*' => ['required', 'string', 'regex:/^[1-9][0-9]{3}$/D', 'distinct:strict'],
+        ])->validate();
     }
 
     public function printPreview(Request $request): Response

@@ -129,8 +129,8 @@ export function FormalExamHeader({
                     divider
                 />
                 <LabeledCell
-                    label="Exam Type"
-                    field="type"
+                    label="Paper Code"
+                    field="paperCode"
                     header={header}
                     onChange={onChange}
                     divider
@@ -223,7 +223,7 @@ function LabeledCell({
                     }
                     readOnly={readOnly}
                     tabIndex={readOnly ? -1 : undefined}
-                    className="h-full min-w-0 bg-transparent px-2 py-1 font-normal outline-none"
+                    className={`h-full min-w-0 bg-transparent px-2 py-1 outline-none ${field === 'paperCode' ? 'font-bold' : 'font-normal'}`}
                 />
             )}
         </div>

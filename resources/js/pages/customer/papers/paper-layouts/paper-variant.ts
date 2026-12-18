@@ -9,36 +9,84 @@ export function setLabelFor(index: number): SetLabel {
 
 function seedFromString(input: string): number {
     let hash = 2166136261;
+
     for (let i = 0; i < input.length; i += 1) {
         hash ^= input.charCodeAt(i);
         hash = Math.imul(hash, 16777619);
     }
+
     return hash >>> 0;
 }
 
 function mulberry32(seed: number): () => number {
     let state = seed >>> 0;
+
     return function next(): number {
         state = (state + 0x6d2b79f5) >>> 0;
         let t = state;
         t = Math.imul(t ^ (t >>> 15), t | 1);
         t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
 }
 
 function shuffleWith<T>(items: readonly T[], random: () => number): T[] {
     const clone = items.slice();
+
     for (let i = clone.length - 1; i > 0; i -= 1) {
         const j = Math.floor(random() * (i + 1));
         [clone[i], clone[j]] = [clone[j], clone[i]];
     }
+
     return clone;
 }
 
-export function variantForSet(paper: GeneratedPaper, setIndex: number): GeneratedPaper {
+export function paperVersionCodes(
+    paper: GeneratedPaper,
+    savedPaperId?: number,
+): string[] {
+    const stored = paper.versionCodes;
+
+    if (
+        Array.isArray(stored) &&
+        stored.length === SET_LABELS.length &&
+        stored.every(
+            (code) => typeof code === 'string' && /^[1-9][0-9]{3}$/.test(code),
+        ) &&
+        new Set(stored).size === SET_LABELS.length
+    ) {
+        return stored;
+    }
+
+    // New papers have a random generation ID. A saved record ID gives older papers a stable fallback.
+    const seed = seedFromString(
+        `paper-code:${paper.id || savedPaperId || 'preview'}`,
+    );
+    const random = mulberry32(seed);
+    const codes = new Set<string>();
+
+    while (codes.size < SET_LABELS.length) {
+        codes.add(String(1000 + Math.floor(random() * 9000)));
+    }
+
+    return [...codes];
+}
+
+export function variantForSet(
+    paper: GeneratedPaper,
+    setIndex: number,
+): GeneratedPaper {
+    const header = {
+        ...paper.header,
+        paperCode:
+            paper.documentKind === 'bubble-sheet'
+                ? undefined
+                : paperVersionCodes(paper)[setIndex],
+    };
+
     if (setIndex <= 0) {
-        return paper;
+        return { ...paper, header };
     }
 
     const random = mulberry32(seedFromString(`set:${setIndex}`));
@@ -72,7 +120,7 @@ export function variantForSet(paper: GeneratedPaper, setIndex: number): Generate
         };
     });
 
-    return { ...paper, sections };
+    return { ...paper, header, sections };
 }
 
 export function optionLetter(index: number): string {

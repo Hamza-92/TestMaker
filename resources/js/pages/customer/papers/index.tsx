@@ -270,8 +270,6 @@ export default function PapersIndex({
         selectedIds.length > 0 &&
         canManagePapers &&
         rows.every((paper) => !selected.has(paper.id) || paper.is_mine !== false);
-    const allSelected =
-        selectableIds.length > 0 && selected.size === selectableIds.length;
 
     function toggleRow(id: number, on: boolean) {
         setSelected((prev) => {
@@ -285,10 +283,6 @@ export default function PapersIndex({
 
             return next;
         });
-    }
-
-    function toggleAll(on: boolean) {
-        setSelected(on ? new Set(selectableIds) : new Set());
     }
 
     function exitSelection() {
@@ -636,11 +630,6 @@ export default function PapersIndex({
                             <SelectionBar
                                 count={selected.size}
                                 onExit={exitSelection}
-                                selectAll={{
-                                    total: selectableIds.length,
-                                    allSelected,
-                                    onToggle: toggleAll,
-                                }}
                             >
                                 {canPrintPapers && (
                                     <Button

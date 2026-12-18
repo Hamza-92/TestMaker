@@ -29,7 +29,7 @@ test('a teacher who can generate papers can save and update their paper', functi
         'class_name' => '10th',
         'total_marks' => 20.5,
         'is_draft' => false,
-        'paper_data' => ['paper' => ['sections' => []]],
+        'paper_data' => ['paper' => ['sections' => [], 'versionCodes' => ['4827', '6153', '9038']]],
     ];
 
     $response = $this
@@ -58,6 +58,15 @@ test('a teacher who can generate papers can save and update their paper', functi
 
     expect($paper->fresh()->name)->toBe('Updated Physics Paper');
     expect($paper->fresh()->total_marks)->toBe(21.25);
+    expect($paper->fresh()->paper_data['paper']['versionCodes'])->toBe(['4827', '6153', '9038']);
+
+    $this->putJson(route('customer.papers.update', $paper), [
+        ...$payload,
+        'paper_data' => ['paper' => ['sections' => [], 'versionCodes' => ['4827', '4827', '123']]],
+    ])->assertUnprocessable()->assertJsonValidationErrors([
+        'paper_data.paper.versionCodes.0',
+        'paper_data.paper.versionCodes.2',
+    ]);
 });
 
 test('a teacher who manages own papers can update an existing paper without generation access', function () {

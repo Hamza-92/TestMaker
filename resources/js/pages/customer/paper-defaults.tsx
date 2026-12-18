@@ -21,6 +21,7 @@ import {
 } from './papers/paper-layouts/paper-preferences';
 import type { PaperPreferences } from './papers/paper-layouts/paper-preferences';
 import { PaperSettingsPanel } from './papers/paper-layouts/paper-settings-drawer';
+import { variantForSet } from './papers/paper-layouts/paper-variant';
 import {
     DEFAULT_PAPER_SETTINGS,
     normalizePaperSettings,
@@ -93,7 +94,10 @@ export default function PaperDefaults({
         ...previewHeader,
         ...form.data.header,
     };
-    const paper = defaultPaperPreview(settings, header, medium);
+    const paper = variantForSet(
+        defaultPaperPreview(settings, header, medium),
+        0,
+    );
     const totalMarks = paper.sections.reduce(
         (total, section) =>
             total + section.requiredQuestions * section.marksEach,

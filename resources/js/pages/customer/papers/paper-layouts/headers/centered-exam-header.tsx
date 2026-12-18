@@ -147,8 +147,8 @@ export function CenteredExamHeader({
                         className="w-32"
                     />
                     <UnderlineField
-                        label="Exam"
-                        field="type"
+                        label="Paper Code"
+                        field="paperCode"
                         header={header}
                         onChange={onChange}
                         className="flex-1"
@@ -179,8 +179,7 @@ function UnderlineField({
     onChange: (field: keyof GeneratedPaperHeader, value: string) => void;
     className?: string;
 }) {
-    const readOnly =
-        field !== 'date' && field !== 'duration' && field !== 'type';
+    const readOnly = field !== 'date' && field !== 'duration';
 
     return (
         <div className={`flex items-center gap-1 ${className}`}>
@@ -202,7 +201,7 @@ function UnderlineField({
                 }
                 readOnly={readOnly}
                 tabIndex={readOnly ? -1 : undefined}
-                className="min-w-0 flex-1 border-b border-current bg-transparent font-normal outline-none"
+                className={`min-w-0 flex-1 border-b border-current bg-transparent outline-none ${field === 'paperCode' ? 'font-bold' : 'font-normal'}`}
             />
         </div>
     );

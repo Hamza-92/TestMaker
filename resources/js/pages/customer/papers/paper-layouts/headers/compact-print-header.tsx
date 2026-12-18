@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils';
 import { containsUrduScript } from '../questions/bilingual-question-row';
 import { QuestionContent } from '../questions/question-content';
 import type { GeneratedPaperHeader } from '../types';
@@ -14,6 +15,7 @@ export function CompactPrintHeader({
         ['Class', header.className],
         ['Subject', header.subject],
         ['Marks', String(header.marks ?? '')],
+        ['Paper Code', header.paperCode],
         ['Time', header.duration],
         ['Chapters', chapterNumbers],
         ['Date', formatPaperHeaderDate(header.date ?? '')],
@@ -23,7 +25,7 @@ export function CompactPrintHeader({
         <dl
             data-combined-paper-header
             data-compact-print-header
-            className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] gap-x-3 gap-y-1 px-2 py-1"
+            className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-2 py-1"
         >
             {fields.map(([label, value]) => (
                 <div
@@ -36,7 +38,10 @@ export function CompactPrintHeader({
                         data-paper-urdu-content={
                             containsUrduScript(value ?? '') || undefined
                         }
-                        className="min-w-0 [overflow-wrap:anywhere]"
+                        className={cn(
+                            'min-w-0 [overflow-wrap:anywhere]',
+                            label === 'Paper Code' && 'font-bold',
+                        )}
                     >
                         <QuestionContent
                             as="span"

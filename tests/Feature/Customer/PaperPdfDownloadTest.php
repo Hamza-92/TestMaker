@@ -33,6 +33,7 @@ test('a saved paper PDF opens the shared browser renderer with its stored paper 
             'paper' => [
                 'header' => ['subject' => 'Physics'],
                 'sections' => [],
+                'versionCodes' => ['4827', '6153', '9038'],
             ],
             'pdfState' => [
                 'activeSetIndex' => 1,
@@ -51,6 +52,7 @@ test('a saved paper PDF opens the shared browser renderer with its stored paper 
             ->where('savedPaper.id', $paper->id)
             ->where('savedPaper.name', 'Saved Physics Paper')
             ->where('savedPaper.paper.header.subject', 'Physics')
+            ->where('savedPaper.paper.versionCodes', ['4827', '6153', '9038'])
             ->where('savedPaper.pdfState.numSets', 3)
             ->where('savedPaper.pdfState.activeSetIndex', 0)
             ->where('savedPaper.pdfState.viewMode', 'paper')

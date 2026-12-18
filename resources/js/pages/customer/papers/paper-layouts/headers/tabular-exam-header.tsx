@@ -131,8 +131,8 @@ export function TabularExamHeader({
                     divider
                 />
                 <InlineField
-                    label="Exam Format"
-                    field="type"
+                    label="Paper Code"
+                    field="paperCode"
                     header={header}
                     onChange={onChange}
                     divider
@@ -164,8 +164,7 @@ function InlineField({
     divider?: boolean;
     emptyZero?: boolean;
 }) {
-    const readOnly =
-        field !== 'date' && field !== 'duration' && field !== 'type';
+    const readOnly = field !== 'date' && field !== 'duration';
     const raw = header[field];
     const displayValue =
         emptyZero && (raw === 0 || raw === '0')
@@ -202,7 +201,7 @@ function InlineField({
                     }
                     readOnly={readOnly}
                     tabIndex={readOnly ? -1 : undefined}
-                    className="min-w-0 flex-1 border-b border-current bg-transparent font-normal outline-none"
+                    className={`min-w-0 flex-1 border-b border-current bg-transparent outline-none ${field === 'paperCode' ? 'font-bold' : 'font-normal'}`}
                 />
             )}
         </div>

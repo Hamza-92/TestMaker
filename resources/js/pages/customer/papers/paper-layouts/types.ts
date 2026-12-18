@@ -233,6 +233,7 @@ export interface GeneratedPaperHeader {
     subject: string;
     studentName: string;
     type: string;
+    paperCode?: string;
     date: string;
     duration: string;
     marks: number | null;
@@ -973,6 +974,8 @@ export function resolveOrGroupLabel(
 
 export interface GeneratedPaper {
     id: string;
+    /** Saved codes for Versions A, B, and C, including versions currently hidden. */
+    versionCodes?: string[];
     /** Content scope for E-Sheet answer-space rules; older papers use saved selection metadata. */
     scope?: { patternId: number; classId: number; subjectId: number };
     /** Standalone answer sheets bypass the normal question-selection workflow. */

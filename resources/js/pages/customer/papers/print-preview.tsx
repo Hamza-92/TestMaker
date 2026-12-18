@@ -14,7 +14,10 @@ import {
     paperToolbarClass,
     paperToolbarPrintClass,
 } from './paper-layouts/paper-toolbar-styles';
-import { variantForSet } from './paper-layouts/paper-variant';
+import {
+    paperVersionCodes,
+    variantForSet,
+} from './paper-layouts/paper-variant';
 import { PaperWatermark } from './paper-layouts/paper-watermark';
 import {
     getPageDimensions,
@@ -210,6 +213,7 @@ export default function PrintPreview({ papers, schoolDetails }: Props) {
                             ) => {
                                 const printablePaper = {
                                     ...paper,
+                                    versionCodes: paperVersionCodes(paper, id),
                                     header: {
                                         ...paper.header,
                                         className:

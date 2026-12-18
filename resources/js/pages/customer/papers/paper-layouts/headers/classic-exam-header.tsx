@@ -30,7 +30,7 @@ const leftFields: Array<[keyof GeneratedPaperHeader, string]> = [
 ];
 
 const rightFields: Array<[keyof GeneratedPaperHeader, string]> = [
-    ['type', 'Type'],
+    ['paperCode', 'Paper Code'],
     ['date', 'Date'],
     ['duration', 'Duration'],
     ['marks', 'Marks'],
@@ -221,7 +221,7 @@ function HeaderValueCell({
                     }
                     readOnly={readOnly}
                     tabIndex={readOnly ? -1 : undefined}
-                    className="h-full w-full min-w-0 bg-transparent px-2 py-1 text-sm font-normal outline-none"
+                    className={`h-full w-full min-w-0 bg-transparent px-2 py-1 text-sm outline-none ${field === 'paperCode' ? 'font-bold' : 'font-normal'}`}
                 />
             )}
         </td>

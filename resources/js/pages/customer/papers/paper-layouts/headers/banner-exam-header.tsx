@@ -147,8 +147,8 @@ export function BannerExamHeader({
                     divider
                 />
                 <InlineField
-                    label="Exam"
-                    field="type"
+                    label="Paper Code"
+                    field="paperCode"
                     header={header}
                     onChange={onChange}
                 />
@@ -205,7 +205,7 @@ function InlineField({
                     }
                     readOnly={readOnly}
                     tabIndex={readOnly ? -1 : undefined}
-                    className="min-w-0 flex-1 border-b border-current bg-transparent font-normal outline-none"
+                    className={`min-w-0 flex-1 border-b border-current bg-transparent outline-none ${field === 'paperCode' ? 'font-bold' : 'font-normal'}`}
                 />
             )}
         </div>

@@ -30,7 +30,6 @@ type LegacyField =
     | keyof GeneratedPaperHeader
     | 'chapters'
     | 'fatherName'
-    | 'paperCode'
     | 'obtainedMarks'
     | 'testNumber'
     | 'examSyllabus'
@@ -135,10 +134,7 @@ function Field({
     const editable =
         name === 'chapters'
             ? Boolean(onChapterNumbersChange)
-            : name === 'date' ||
-              name === 'duration' ||
-              name === 'exam' ||
-              name === 'type';
+            : name === 'date' || name === 'duration' || name === 'exam';
     const displayValue = name === 'date' ? formatPaperHeaderDate(value) : value;
 
     return (
@@ -175,7 +171,14 @@ function Field({
                     className="tm-old-value tm-old-rich-value"
                 />
             ) : (
-                <span className="tm-old-value" dir="auto">
+                <span
+                    className={
+                        name === 'paperCode'
+                            ? 'tm-old-value font-bold'
+                            : 'tm-old-value'
+                    }
+                    dir="auto"
+                >
                     {displayValue || emptyValue}
                 </span>
             )}
@@ -324,6 +327,12 @@ export function LegacyExamHeader(props: LegacyHeaderProps) {
                 className={`tm-old-header tm-old-layout-${layout}`}
             >
                 <LegacyLayout layout={layout} />
+                {[0, 4, 5, 6, 16].includes(layout) &&
+                    props.header.paperCode && (
+                        <div className="px-2 py-1 text-end">
+                            <Field name="paperCode" label="Paper Code:" />
+                        </div>
+                    )}
             </div>
         </LegacyContext.Provider>
     );
@@ -404,9 +413,9 @@ function LegacyLayout({ layout }: { layout: number }): ReactNode {
                             <td>
                                 <Field name="duration" ariaLabel="Time" />
                             </td>
-                            <th>Term</th>
+                            <th>Paper Code</th>
                             <td>
-                                <Field name="type" ariaLabel="Term" />
+                                <Field name="paperCode" />
                             </td>
                             <th>Subject:</th>
                             <td>
@@ -446,7 +455,7 @@ function LegacyLayout({ layout }: { layout: number }): ReactNode {
                         <div className="tm-old-underlined-fields tm-old-two-exam">
                             <Field name="duration" label="Time:" />
                             <Field name="date" label="Date:" />
-                            <Field name="type" label="Exam:" />
+                            <Field name="paperCode" label="Paper Code:" />
                             <Field name="chapters" label="Ch:" />
                         </div>
                     </div>
@@ -477,7 +486,7 @@ function LegacyLayout({ layout }: { layout: number }): ReactNode {
                     <div className="tm-old-underlined-fields tm-old-three-fields">
                         <Field name="duration" label="Time:" />
                         <Field name="chapters" label="CH#" />
-                        <Field name="type" label="Exam:" />
+                        <Field name="paperCode" label="Paper Code:" />
                         <Field name="date" label="Date:" />
                     </div>
                 </div>
@@ -802,7 +811,7 @@ function LegacyLayoutLater({ layout }: { layout: number }): ReactNode {
                                 <Field name="duration" label="Time:" />
                             </td>
                             <td>
-                                <Field name="type" label="Exam Format:" />
+                                <Field name="paperCode" label="Paper Code:" />
                             </td>
                             <td>
                                 <Field
@@ -833,9 +842,9 @@ function LegacyLayoutLater({ layout }: { layout: number }): ReactNode {
                             >
                                 <SchoolBlock />
                             </td>
-                            <th className="tm-old-nine-summary">Term:</th>
+                            <th className="tm-old-nine-summary">Paper Code</th>
                             <td className="tm-old-nine-summary" colSpan={2}>
-                                <Field name="type" ariaLabel="Term" />
+                                <Field name="paperCode" />
                             </td>
                         </tr>
                         <tr className="tm-old-nine-summary">
@@ -924,7 +933,10 @@ function LegacyLayoutLater({ layout }: { layout: number }): ReactNode {
                                 <Cells>
                                     <Field name="className" />
                                     <Field name="subject" />
-                                    <Field name="type" />
+                                    <Field
+                                        name="paperCode"
+                                        label="Paper Code:"
+                                    />
                                 </Cells>
                             </td>
                         </tr>
@@ -951,7 +963,7 @@ function LegacyLayoutLater({ layout }: { layout: number }): ReactNode {
                                 <SchoolName />
                             </td>
                             <td>
-                                <Field name="type" label="Exam:" />
+                                <Field name="paperCode" label="Paper Code:" />
                             </td>
                         </tr>
                         <tr>
@@ -1147,7 +1159,7 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
                                 <Field name="section" label="SECTION:" line />
                             </td>
                             <td>
-                                <Field name="paperCode" label="COMP.#:" line />
+                                <Field name="paperCode" label="Paper Code:" />
                             </td>
                             <td>
                                 <Field name="marks" label="T.M:" />{' '}
@@ -1169,9 +1181,9 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
                             <td>
                                 <Field name="exam" />
                             </td>
-                            <th>TYPE</th>
+                            <th>PAPER CODE</th>
                             <td>
-                                <Field name="type" />
+                                <Field name="paperCode" />
                             </td>
                         </tr>
                         <tr>
@@ -1309,7 +1321,7 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
                         <div>
                             <SchoolName />
                             <div className="tm-old-seventeen-course">
-                                <Field name="type" ariaLabel="Term" />
+                                <Field name="paperCode" label="Paper Code:" />
                                 <Field name="chapters" label="CH# :" />
                             </div>
                         </div>
@@ -1405,7 +1417,7 @@ function LegacyLayoutFinal({ layout }: { layout: number }): ReactNode {
                         </div>
                         <div className="tm-old-underlined-fields tm-old-eighteen-fields tm-old-eighteen-last">
                             <Field name="chapters" label="CH#" />
-                            <Field name="type" label="Exam:" />
+                            <Field name="paperCode" label="Paper Code:" />
                         </div>
                     </div>
                 </div>
